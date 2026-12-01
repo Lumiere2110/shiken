@@ -46,6 +46,7 @@ window.EXAM_CATALOG = [
           { id: "r06h", label: "令和6年度 春期 午前（科目A）", file: "data/it/ap/r06h.js" },
           { id: "r06h-pm", label: "令和6年度 春期 午後（科目B・記述式）", file: "data/it/ap/r06h_pm.js" },
           { id: "r05a", label: "令和5年度 秋期 午前", file: "data/it/ap/r05a.js" },
+          { id: "r05a-pm", label: "令和5年度 秋期 午後（記述式）", file: "data/it/ap/r05a_pm.js" },
           { id: "r05h", label: "令和5年度 春期 午前", file: "data/it/ap/r05h.js" },
           { id: "r04a", label: "令和4年度 秋期 午前", file: "data/it/ap/r04a.js" },
           { id: "r04h", label: "令和4年度 春期 午前", file: "data/it/ap/r04h.js" }
