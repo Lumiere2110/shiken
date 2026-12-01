@@ -197,6 +197,7 @@ body.in-cbt .code { font-size: 1rem; }
 .qtable th { background: var(--bg); font-weight: 600; }
 .qtable .pk { text-decoration: underline; text-underline-offset: 3px; }
 .qtable .fk { text-decoration: underline dashed; text-underline-offset: 3px; }
+.qtable .pkfk { text-decoration: underline; text-underline-offset: 3px; border-bottom: 1px dashed currentColor; padding-bottom: 5px; }
 .qimg { display: block; background: #fff; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 14px; }
 /* 選択肢: 問題枠の中に文字、問題枠の右のパネルに解答ボタン */
 .choices { margin-top: 6px; }

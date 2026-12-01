@@ -59,11 +59,12 @@
     return h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
   }
   // 表: table = 行の配列（1行目は見出し）、tables = [{ caption, rows }]
-  // セル先頭の "_" は実線下線（主キー）、"~" は破線下線（外部キー）
+  // セル先頭の "_" は実線下線（主キー）、"~" は破線下線（外部キー）、"_~" は両方（主キーかつ外部キー）
   function cellHtml(c, tag) {
     c = String(c == null ? "" : c);
     let inner;
-    if (c[0] === "_") inner = '<span class="pk">' + esc(c.slice(1)) + "</span>";
+    if (c.slice(0, 2) === "_~") inner = '<span class="pkfk">' + esc(c.slice(2)) + "</span>";
+    else if (c[0] === "_") inner = '<span class="pk">' + esc(c.slice(1)) + "</span>";
     else if (c[0] === "~") inner = '<span class="fk">' + esc(c.slice(1)) + "</span>";
     else inner = nl2br(c);
     return "<" + tag + ">" + inner + "</" + tag + ">";
