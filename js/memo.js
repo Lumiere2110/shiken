@@ -55,6 +55,8 @@
   // 受験画面かどうか（タイマーの有無）を見て、ボタンを出し入れする
   function sync() {
     const inExam = !!bar.querySelector("#timer");
+    // 受験中は <html> に印を付ける（PC で画面を大きく表示するため。css の .in-exam）
+    document.documentElement.classList.toggle("in-exam", inExam);
     let b = document.getElementById("memoBtn");
     if (inExam && !b) {
       b = document.createElement("button");

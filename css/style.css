@@ -125,7 +125,7 @@ body.in-cbt .timer { font-size: 1.2rem; padding: 8px 22px; border-radius: 14px; 
 body.in-cbt #finishBtn { padding: 8px 20px; font-size: 1.05rem; }
 .cbt {
   display: grid; height: 100%;
-  grid-template-columns: minmax(0, 1fr) 200px;
+  grid-template-columns: minmax(0, 1fr) 12.5em;
   grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas: "q pad" "acts next";
   column-gap: clamp(16px, 2.5vw, 48px); row-gap: 14px;
@@ -386,4 +386,14 @@ b.ng { color: var(--ng); }
   .memo-panel { right: 8px; left: 8px; bottom: 8px; width: auto; height: 36vh; resize: none; }
   body.memo-open main { padding-bottom: calc(36vh + 16px); }
   .mathkb-key { min-height: 38px; font-size: .9rem; }
+}
+
+/* PC（横幅 1100px 以上）では受験画面を大きく表示する。
+   文字・ボタン・余白は rem 基準なので、ルートの文字サイズを画面幅に合わせて上げるだけで全体が拡大される。
+   午前（.in-cbt）は元から画面いっぱい、記述式・解答入力は横幅の上限を広げる。 */
+@media (min-width: 1100px) {
+  html.in-exam { font-size: clamp(18px, 1.5vw, 32px); }
+  html.in-exam body:not(.in-cbt) main { max-width: min(1700px, 94vw); }
+  html.in-exam .qimg { min-width: min(100%, 720px); height: auto; }
+  html.in-exam .mathkb { max-width: 46em; }
 }
