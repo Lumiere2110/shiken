@@ -136,9 +136,9 @@
         const rest = s.slice(i);
         const f = FUNC_NAMES.find(function (n) { return rest.indexOf(n) === 0; });
         if (f) { t.push({ k: "fn", v: f }); i += f.length; continue; }
-        if (rest.indexOf("pi") === 0) { t.push({ k: "const", v: C(Math.PI) }); i += 2; continue; }
-        if (c === "e") { t.push({ k: "const", v: C(Math.E) }); i++; continue; }
-        if (c === "i") { t.push({ k: "const", v: C(0, 1) }); i++; continue; }
+        if (rest.indexOf("pi") === 0) { t.push({ k: "const", v: C(Math.PI), n: "pi" }); i += 2; continue; }
+        if (c === "e") { t.push({ k: "const", v: C(Math.E), n: "e" }); i++; continue; }
+        if (c === "i") { t.push({ k: "const", v: C(0, 1), n: "i" }); i++; continue; }
         t.push({ k: "var", v: c }); i++; continue;
       }
       if ("+-*/^()".indexOf(c) >= 0) { t.push({ k: c }); i++; continue; }
@@ -219,6 +219,77 @@
     if (p !== t.length) throw new Error("trailing");
     fn.vars = Object.keys(vars);
     return fn;
+  }
+
+  // ---------- 入力した答えを数式として表示（プレビュー用の TeX に変換） ----------
+  const TEX_FN = { sin: "\\sin", cos: "\\cos", tan: "\\tan", log: "\\log", ln: "\\ln", exp: "\\exp", sinh: "\\sinh", cosh: "\\cosh",
+    arcsin: "\\arcsin", arccos: "\\arccos", arctan: "\\arctan", asin: "\\arcsin", acos: "\\arccos", atan: "\\arctan" };
+  function toTex(src) {
+    const t = [];
+    let p = 0;
+    function peek() { return t[p]; }
+    function startsAtom(tok) { return tok && (tok.k === "num" || tok.k === "var" || tok.k === "const" || tok.k === "fn" || tok.k === "("); }
+    // 返り値 { s: TeX, inner: 括弧を外した中身（括弧で囲まれた式のとき） }
+    function expr() {
+      let s = term().s;
+      while (peek() && (peek().k === "+" || peek().k === "-")) { const op = t[p++].k; s += op + term().s; }
+      return { s: s };
+    }
+    function term() {
+      let l = unary();
+      for (;;) {
+        const tok = peek();
+        if (tok && tok.k === "*") { p++; l = { s: l.s + " \\times " + unary().s }; }
+        else if (tok && tok.k === "/") { p++; const r = unary(); l = { s: "\\frac{" + (l.inner || l.s) + "}{" + (r.inner || r.s) + "}" }; }
+        else if (startsAtom(tok)) { const r = power(); l = { s: l.s + (/\d$/.test(l.s) && /^\d/.test(r.s) ? " \\cdot " : " ") + r.s }; }
+        else return l;
+      }
+    }
+    function unary() {
+      if (peek() && peek().k === "-") { p++; return { s: "-" + unary().s }; }
+      if (peek() && peek().k === "+") { p++; return unary(); }
+      return power();
+    }
+    function power() {
+      const b = atom();
+      if (peek() && peek().k === "^") { p++; const x = unary(); return { s: "{" + b.s + "}^{" + (x.inner || x.s) + "}" }; }
+      return b;
+    }
+    function atom() {
+      const tok = t[p++];
+      if (!tok) throw new Error("eof");
+      if (tok.k === "num") return { s: String(tok.v) };
+      if (tok.k === "const") return { s: tok.n === "pi" ? "\\pi" : tok.n };
+      if (tok.k === "var") return { s: tok.v };
+      if (tok.k === "(") {
+        const x = expr();
+        if (peek() && peek().k === ")") p++;
+        return { s: "\\left(" + x.s + "\\right)", inner: x.s };
+      }
+      if (tok.k === "fn") {
+        let ex = null;
+        if (peek() && peek().k === "^") { p++; ex = atom(); }
+        let arg;
+        if (peek() && peek().k === "(") { p++; arg = expr().s; if (peek() && peek().k === ")") p++; }
+        else arg = power().s;
+        if (tok.v === "sqrt") return { s: "\\sqrt{" + arg + "}" };
+        if (tok.v === "abs") return { s: "\\left|" + arg + "\\right|" };
+        const name = TEX_FN[tok.v] || "\\operatorname{" + tok.v + "}";
+        return { s: name + (ex ? "^{" + (ex.inner || ex.s) + "}" : "") + "\\left(" + arg + "\\right)" };
+      }
+      throw new Error("unexpected " + tok.k);
+    }
+    // 複数の答え（カンマ区切り）や「y=…」にも対応
+    return src.split(/(,|=)/).map(function (part) {
+      if (part === "," ) return ",\\ ";
+      if (part === "=") return " = ";
+      if (!part) return "";
+      t.length = 0; p = 0;
+      Array.prototype.push.apply(t, tokenize(part));
+      const r = expr();
+      if (p < t.length) throw new Error("trailing");
+      return r.s;
+    }).join("");
   }
 
   function close(a, b, tol) {
@@ -497,6 +568,7 @@
       '<div class="qtext math">' + nl2br(q.text) + "</div>" + figuresHtml(q) +
       '<label class="answer-label">答え' + (q.unit ? "（単位: " + esc(q.unit) + "）" : "") +
       '<input type="text" id="ansInput" class="essay-input" autocomplete="off" spellcheck="false" value="' + esc(s.answers[i]) + '"' + (checked ? " disabled" : "") + ' placeholder="最終的な答えを入力"></label>' +
+      (useKeyboard(s) && !checked ? '<div class="ans-preview math-preview" id="ansPreview"></div>' + keyboardHtml() : "") +
       (checked ? '<div class="feedback ' + (ok ? "ok" : "ng") + '"><b>' + (ok ? "○ 正解" : "× 不正解") + '</b><p class="math">正解: ' + esc(displayAnswer(q)) + "</p>" +
         (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") + "</div>" : "") +
       '<div class="qnav"><button class="btn" id="prevBtn"' + (i === 0 ? " disabled" : "") + ">‹ 前へ</button>" +
@@ -505,7 +577,10 @@
       "</div></section></div>";
 
     const inp = document.getElementById("ansInput");
-    inp.oninput = function () { s.answers[i] = inp.value; };
+    function changed() { s.answers[i] = inp.value; updatePreview(inp); }
+    inp.oninput = changed;
+    bindKeyboard(inp, changed);
+    updatePreview(inp);
     inp.onkeydown = function (ev) {
       if (ev.key !== "Enter" || ev.isComposing) return;
       const cb = document.getElementById("checkBtn");
@@ -520,6 +595,97 @@
     document.getElementById("finishBtn").onclick = confirmFinish;
     typeset(ctx.app);
     tick();
+  }
+
+  // ---------- 数式キーボード（数学・物理学） ----------
+  // ins の "|" は入力後のカーソル位置。文字を選択してから押すと、選択部分を | の位置に入れる。
+  const KB_TABS = [
+    { name: "基本", keys: [
+      ["$x$", "x"], ["$y$", "y"], ["$\\square^{\\square}$", "^(|)"], ["$x^2$", "^2"], ["$\\frac{\\square}{\\square}$", "(|)/()"], ["$\\sqrt{\\square}$", "sqrt(|)"],
+      ["$($", "("], ["$)$", ")"], ["$\\pi$", "pi"], ["$e$", "e"], ["$i$", "i"], ["$|\\square|$", "abs(|)"],
+      ["$+$", "+"], ["$-$", "-"], ["$\\times$", "*"], ["$\\div$", "/"], ["$=$", "="], ["$,$", ", "]
+    ] },
+    { name: "関数", keys: [
+      ["$\\sin$", "sin(|)"], ["$\\cos$", "cos(|)"], ["$\\tan$", "tan(|)"], ["$\\log$", "log(|)"], ["$e^{\\square}$", "e^(|)"], ["$\\sqrt{\\square}$", "sqrt(|)"],
+      ["$\\arcsin$", "arcsin(|)"], ["$\\arccos$", "arccos(|)"], ["$\\arctan$", "arctan(|)"], ["$\\sinh$", "sinh(|)"], ["$\\cosh$", "cosh(|)"], ["$|\\square|$", "abs(|)"],
+      ["$\\sin^2$", "sin^2(|)"], ["$\\cos^2$", "cos^2(|)"], ["$x^{-1}$", "^(-1)"], ["$\\frac{1}{\\square}$", "1/(|)"], ["$($", "("], ["$)$", ")"]
+    ] },
+    { name: "物理", keys: [
+      ["$\\times 10^{\\square}$", "*10^(|)"], ["$t$", "t"], ["$m$", "m"], ["$v$", "v"], ["$a$", "a"], ["$g$", "g"],
+      ["$k$", "k"], ["$q$", "q"], ["$r$", "r"], ["$R$", "R"], ["$L$", "L"], ["$C$", "C"],
+      ["$\\square^{\\square}$", "^(|)"], ["$\\frac{\\square}{\\square}$", "(|)/()"], ["$\\sqrt{\\square}$", "sqrt(|)"], ["$\\pi$", "pi"], ["$($", "("], ["$)$", ")"]
+    ] },
+    { name: "数字", keys: [
+      ["7", "7"], ["8", "8"], ["9", "9"], ["$\\div$", "/"], ["$($", "("], ["$)$", ")"],
+      ["4", "4"], ["5", "5"], ["6", "6"], ["$\\times$", "*"], ["$\\square^{\\square}$", "^(|)"], ["$\\sqrt{\\square}$", "sqrt(|)"],
+      ["1", "1"], ["2", "2"], ["3", "3"], ["$-$", "-"], ["0", "0"], [".", "."]
+    ] }
+  ];
+  let kbTab = 0;
+  function useKeyboard(s) { return s.data.keyboard != null ? !!s.data.keyboard : s.g.id === "math" || s.g.id === "physics"; }
+  function keyboardHtml() {
+    return '<div class="mathkb" id="mathkb"><div class="mathkb-tabs">' + KB_TABS.map(function (tb, k) {
+      return '<button type="button" class="mathkb-tab' + (k === kbTab ? " on" : "") + '" data-kbtab="' + k + '">' + tb.name + "</button>";
+    }).join("") + "</div>" +
+      KB_TABS.map(function (tb, k) {
+        return '<div class="mathkb-keys"' + (k === kbTab ? "" : " hidden") + ' data-kbpane="' + k + '">' + tb.keys.map(function (key) {
+          return '<button type="button" class="mathkb-key" data-ins="' + esc(key[1]) + '">' + key[0] + "</button>";
+        }).join("") + "</div>";
+      }).join("") +
+      '<div class="mathkb-ctl"><button type="button" class="mathkb-key" data-kbctl="left">←</button><button type="button" class="mathkb-key" data-kbctl="right">→</button>' +
+      '<button type="button" class="mathkb-key" data-kbctl="back">⌫</button><button type="button" class="mathkb-key" data-kbctl="clear">クリア</button></div></div>';
+  }
+  function bindKeyboard(inp, onChange) {
+    const kb = document.getElementById("mathkb");
+    if (!kb) return;
+    // ボタンを押しても入力欄のカーソルが外れないようにする
+    kb.addEventListener("mousedown", function (ev) { if (ev.target.closest("button")) ev.preventDefault(); });
+    kb.querySelectorAll("[data-kbtab]").forEach(function (b) {
+      b.onclick = function () {
+        kbTab = Number(b.dataset.kbtab);
+        kb.querySelectorAll("[data-kbtab]").forEach(function (x) { x.classList.toggle("on", x === b); });
+        kb.querySelectorAll("[data-kbpane]").forEach(function (x) { x.hidden = Number(x.dataset.kbpane) !== kbTab; });
+      };
+    });
+    kb.querySelectorAll("[data-ins]").forEach(function (b) {
+      b.onclick = function () {
+        const v = inp.value, a = inp.selectionStart == null ? v.length : inp.selectionStart, z = inp.selectionEnd == null ? v.length : inp.selectionEnd;
+        const sel = v.slice(a, z), tpl = b.dataset.ins, bar = tpl.indexOf("|");
+        let ins, caret;
+        if (bar >= 0) { ins = tpl.slice(0, bar) + sel + tpl.slice(bar + 1); caret = a + bar + sel.length; }
+        else { ins = tpl; caret = a + tpl.length; }
+        inp.value = v.slice(0, a) + ins + v.slice(z);
+        inp.focus(); inp.setSelectionRange(caret, caret);
+        onChange();
+      };
+    });
+    kb.querySelectorAll("[data-kbctl]").forEach(function (b) {
+      b.onclick = function () {
+        const c = b.dataset.kbctl, v = inp.value;
+        let a = inp.selectionStart == null ? v.length : inp.selectionStart, z = inp.selectionEnd == null ? v.length : inp.selectionEnd;
+        if (c === "clear") { inp.value = ""; a = 0; }
+        else if (c === "back") {
+          if (a === z && a > 0) a--;
+          inp.value = v.slice(0, a) + v.slice(z);
+        } else if (c === "left") a = Math.max(0, a - 1);
+        else a = Math.min(v.length, (a === z ? a + 1 : z));
+        inp.focus(); inp.setSelectionRange(a, a);
+        onChange();
+      };
+    });
+  }
+  function updatePreview(inp) {
+    const el = document.getElementById("ansPreview");
+    if (!el) return;
+    const v = inp.value.trim();
+    if (!v) { el.innerHTML = '<span class="note">ここに入力した式が表示されます</span>'; return; }
+    let tex = null;
+    try { tex = toTex(normalize(v)); } catch (e) { tex = null; }
+    if (tex === null) { el.innerHTML = '<span class="note">式として読み取れません（括弧の対応などを確認）</span>'; return; }
+    loadKatex().then(function () {
+      if (window.katex) { try { window.katex.render(tex, el, { throwOnError: false }); return; } catch (e) { /* 下へ */ } }
+      el.textContent = v;
+    });
   }
 
   function displayAnswer(q) { return q.answerDisplay || (Array.isArray(q.answer) ? q.answer[0] : q.answer); }
