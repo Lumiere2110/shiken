@@ -320,6 +320,19 @@ b.ng { color: var(--ng); }
 .keylabel { display: block; margin: 12px 0; }
 .keylabel select { display: block; width: 100%; max-width: 480px; font: inherit; padding: 8px 10px; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
 
+.group-h { font-size: 1.05rem; margin: 22px 0 10px; padding-left: 10px; border-left: 4px solid var(--primary); }
+.cat-h { font-size: 1rem; margin: 16px 0 6px; }
+.subject-test { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin: 12px 0 20px; background: var(--primary-weak); }
+.subject-test h2 { margin-top: 0; }
+/* answer (解答入力) */
+.answer-label { display: block; margin: 16px 0 8px; font-weight: 600; }
+.answer-label input { display: block; margin-top: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 1.05rem; }
+.essay-tabs .btn.done:not(.primary) { background: var(--primary-weak); }
+.feedback { border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+.feedback.ok { background: var(--ok-weak); }
+.feedback.ng { background: var(--ng-weak); }
+.math .katex-display { overflow-x: auto; overflow-y: hidden; }
+
 @media (max-width: 760px) {
   .cbt { grid-template-columns: 1fr; }
   .panel { position: static; }

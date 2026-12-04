@@ -142,26 +142,58 @@
     }).join("") + "</ol>";
   }
 
+  // ジャンルを group（資格試験 / 大学試験）ごとにまとめる。並びは catalog の登場順
+  function genreGroups() {
+    const out = [];
+    catalog.forEach(function (g) {
+      const name = g.group || "";
+      let grp = out.find(function (x) { return x.name === name; });
+      if (!grp) { grp = { name: name, items: [] }; out.push(grp); }
+      grp.items.push(g);
+    });
+    return out;
+  }
+
   function renderGenres() {
     topbarRight.innerHTML = "";
     app.innerHTML = steps(0) +
       "<h1>ジャンルを選択</h1>" +
-      '<div class="cards">' + catalog.map(function (g) {
-        const n = (g.exams || []).length;
-        return '<a class="card" href="#/' + encodeURIComponent(g.id) + '"><h2>' + esc(g.name) + "</h2><p>" + esc(g.description || "") +
-          '</p><span class="meta">' + n + " 種類の試験</span></a>";
-      }).join("") + "</div>" +
+      genreGroups().map(function (grp) {
+        return (grp.name ? '<h2 class="group-h">' + esc(grp.name) + "</h2>" : "") +
+          '<div class="cards">' + grp.items.map(function (g) {
+            const n = (g.exams || []).length;
+            return '<a class="card" href="#/' + encodeURIComponent(g.id) + '"><h2>' + esc(g.name) + "</h2><p>" + esc(g.description || "") +
+              '</p><span class="meta">' + n + (g.kind === "subject" ? " 科目" : " 種類の試験") + "</span></a>";
+          }).join("") + "</div>";
+      }).join("") +
       (catalog.length ? "" : '<p class="empty">data/catalog.js に試験が登録されていません。</p>');
   }
 
   function renderExams(g) {
     topbarRight.innerHTML = "";
-    app.innerHTML = steps(1) + breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name }]) +
-      "<h1>試験の種類を選択</h1>" +
+    app.innerHTML = (g.kind === "subject" ? "" : steps(1)) + breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name }]) +
+      "<h1>" + (g.kind === "subject" ? "科目を選択" : "試験の種類を選択") + "</h1>" +
       '<div class="cards">' + (g.exams || []).map(function (e) {
         return '<a class="card" href="#/' + encodeURIComponent(g.id) + "/" + encodeURIComponent(e.id) + '"><h2>' + esc(e.name) + "</h2><p>" +
-          esc(e.description || "") + '</p><span class="meta">' + (e.years || []).length + " 回分</span></a>";
-      }).join("") + "</div>";
+          esc(e.description || "") + '</p><span class="meta">' + (g.kind === "subject" ? (e.file ? "問題あり" : "問題準備中") : (e.years || []).length + " 回分") + "</span></a>";
+      }).join("") + "</div>" +
+      ((g.exams || []).length ? "" : '<p class="empty">' + (g.kind === "subject" ? "科目" : "試験") + "はまだありません。</p>");
+  }
+
+  // 科目（数学・物理学など）: 問題プールを読み込んで科目ページへ
+  function renderSubject(g, e) {
+    topbarRight.innerHTML = "";
+    const crumbs = breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name, href: "#/" + g.id }, { label: e.name }]);
+    if (!e.file) {
+      app.innerHTML = crumbs + "<h1>" + esc(e.name) + '</h1><p class="empty">この科目の問題はまだありません。</p>';
+      return;
+    }
+    app.innerHTML = crumbs + '<p class="loading">読み込み中…</p>';
+    loadExamFile(e.file).then(function (data) {
+      window.AnswerMode.renderSubject(essayCtx(), g, e, data);
+    }).catch(function (err) {
+      app.innerHTML = crumbs + '<p class="error">' + esc(err.message) + "</p>";
+    });
   }
 
   function renderYears(g, e) {
@@ -644,6 +676,10 @@
   }
 
   function route() {
+    if (window.AnswerMode && window.AnswerMode.isActive()) {
+      if (!confirm("中断しますか？（解答は破棄されます）")) { history.replaceState(null, "", window.AnswerMode.hash()); return; }
+      window.AnswerMode.leave();
+    }
     if (window.EssayMode && window.EssayMode.isActive()) {
       if (!confirm("受験を中断しますか？（解答は破棄されます）")) { history.replaceState(null, "", window.EssayMode.hash()); return; }
       window.EssayMode.leave();
@@ -661,6 +697,7 @@
     const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
     const g = findGenre(parts[0]), e = findExam(g, parts[1]), y = findYear(e, parts[2]);
     window.scrollTo(0, 0);
+    if (e && g.kind === "subject") return renderSubject(g, e);
     if (y) return renderStart(g, e, y);
     if (e) return renderYears(g, e);
     if (g) return renderExams(g);

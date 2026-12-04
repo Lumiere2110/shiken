@@ -4,10 +4,16 @@
  * ジャンル → 試験の種類 → 年度（回）の3階層で登録します。
  * 各「年度」の file には問題データ（data/ 以下の .js）を指定します。
  * 追加方法は README.md を参照してください。
+ *
+ * group はジャンル選択画面での区分（"資格試験" / "大学試験"）です。
+ * kind: "subject" のジャンル（数学・物理学・中国語）は「ジャンル → 科目」の 2 階層です。
+ * 科目の file に問題プール（data/<ジャンル>/<科目>.js）を指定すると、
+ * 100 点満点テストと問題の種類別練習ができるようになります。file が無い科目は「問題準備中」。
  */
 window.EXAM_CATALOG = [
   {
     id: "it",
+    group: "資格試験",
     name: "情報系",
     description: "IPA の情報処理技術者試験など",
     exams: [
@@ -56,6 +62,7 @@ window.EXAM_CATALOG = [
   },
   {
     id: "en",
+    group: "資格試験",
     name: "英語",
     description: "英検・TOEIC などの英語の試験",
     exams: [
@@ -75,6 +82,7 @@ window.EXAM_CATALOG = [
   },
   {
     id: "elec",
+    group: "資格試験",
     name: "電気・電子",
     description: "電気主任技術者試験など電気・電子の試験",
     exams: [
@@ -85,5 +93,55 @@ window.EXAM_CATALOG = [
         years: []
       }
     ]
+  },
+  {
+    id: "math",
+    group: "大学試験",
+    name: "数学",
+    description: "問題を見て最終的な答えを入力（途中式は採点しません）",
+    kind: "subject",
+    exams: [
+      { id: "calculus", name: "微分・積分", description: "極限・微分・積分の計算" },
+      { id: "complex", name: "複素解析学", description: "複素関数・留数・複素積分" },
+      { id: "linalg", name: "線形代数", description: "行列・行列式・固有値・線形写像" },
+      { id: "ode", name: "微分方程式", description: "常微分方程式の解法" },
+      { id: "infomath", name: "情報数学", description: "集合・論理・数え上げ・グラフ・整数" }
+    ]
+  },
+  {
+    id: "physics",
+    group: "大学試験",
+    name: "物理学",
+    description: "問題を見て最終的な答えを入力（途中式は採点しません）",
+    kind: "subject",
+    exams: [
+      { id: "mechanics", name: "力学", description: "運動方程式・エネルギー・運動量・回転" },
+      { id: "thermo", name: "熱力学", description: "状態方程式・熱力学第一・第二法則・エントロピー" },
+      { id: "em", name: "電磁気学", description: "電場・電位・磁場・電磁誘導・回路" }
+    ]
+  },
+  {
+    id: "chinese",
+    group: "大学試験",
+    name: "中国語",
+    description: "問題を見て答えを入力（最終的な答えだけを採点します）",
+    kind: "subject",
+    exams: []
+  },
+  {
+    id: "algorithm",
+    group: "大学試験",
+    name: "アルゴリズム",
+    description: "問題を見て答えを入力（最終的な答えだけを採点します）",
+    kind: "subject",
+    exams: []
+  },
+  {
+    id: "programming",
+    group: "大学試験",
+    name: "プログラミング",
+    description: "問題を見て答えを入力（最終的な答えだけを採点します）",
+    kind: "subject",
+    exams: []
   }
 ];
