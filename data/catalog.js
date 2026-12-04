@@ -6,7 +6,7 @@
  * 追加方法は README.md を参照してください。
  *
  * group はジャンル選択画面での区分（"資格試験" / "大学試験"）です。
- * kind: "subject" のジャンル（数学・物理学・中国語）は「ジャンル → 科目」の 2 階層です。
+ * kind: "subject" のジャンル（大学試験）は「ジャンル → 科目」の 2 階層です。
  * 科目の file に問題プール（data/<ジャンル>/<科目>.js）を指定すると、
  * 100 点満点テストと問題の種類別練習ができるようになります。file が無い科目は「問題準備中」。
  */
@@ -117,31 +117,50 @@ window.EXAM_CATALOG = [
     exams: [
       { id: "mechanics", name: "力学", description: "運動方程式・エネルギー・運動量・回転" },
       { id: "thermo", name: "熱力学", description: "状態方程式・熱力学第一・第二法則・エントロピー" },
-      { id: "em", name: "電磁気学", description: "電場・電位・磁場・電磁誘導・回路" }
+      { id: "em", name: "電磁気学", description: "電場・電位・磁場・電磁誘導・回路" },
+      { id: "elec", name: "電気・電子", description: "電気回路・交流・電子回路・半導体" }
     ]
   },
   {
-    id: "chinese",
+    id: "info",
     group: "大学試験",
-    name: "中国語",
+    name: "情報",
     description: "問題を見て答えを入力（最終的な答えだけを採点します）",
     kind: "subject",
-    exams: []
+    exams: [
+      { id: "algorithm", name: "アルゴリズム", description: "探索・整列・計算量・データ構造" },
+      { id: "programming", name: "プログラミング", description: "プログラムの実行結果・文法" }
+    ]
   },
   {
-    id: "algorithm",
+    id: "lang",
     group: "大学試験",
-    name: "アルゴリズム",
+    name: "外国語",
     description: "問題を見て答えを入力（最終的な答えだけを採点します）",
     kind: "subject",
-    exams: []
+    exams: [
+      { id: "chinese", name: "中国語", description: "発音・文法・語彙・翻訳" }
+    ]
   },
   {
-    id: "programming",
+    id: "japanese",
     group: "大学試験",
-    name: "プログラミング",
+    name: "国語",
     description: "問題を見て答えを入力（最終的な答えだけを採点します）",
     kind: "subject",
-    exams: []
+    exams: [
+      { id: "expression", name: "日本語表現法", description: "敬語・文章表現・語彙" }
+    ]
+  },
+  {
+    id: "social",
+    group: "大学試験",
+    name: "社会学",
+    description: "問題を見て答えを入力（最終的な答えだけを採点します）",
+    kind: "subject",
+    exams: [
+      { id: "economics", name: "経済学", description: "ミクロ経済学・マクロ経済学" },
+      { id: "law", name: "法学", description: "憲法・民法・法学の基礎" }
+    ]
   }
 ];
