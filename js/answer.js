@@ -71,9 +71,11 @@
       .replace(/\\left|\\right/g, "")
       .replace(/\\cdot|\\times/g, "*")
       .replace(/\\pi/g, "pi")
+      .replace(/\^\{([^{}]*)\}/g, "^($1)")
       .replace(/\\sqrt\{([^{}]*)\}/g, "sqrt($1)")
       .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, "($1)/($2)")
       .replace(/\\(sin|cos|tan|log|ln|exp)/g, "$1")
+      .replace(/\|([^|]+)\|/g, "abs($1)")
       .replace(/[{}]/g, function (c) { return c === "{" ? "(" : ")"; });
   }
 
@@ -201,7 +203,14 @@
         if (peek() && peek().k === "^") { p++; ex = atom(); }
         let arg;
         if (peek() && peek().k === "(") { p++; arg = expr(); eat(")"); }
-        else arg = power();
+        else {
+          // sin 2x → sin(2x)。次の関数・演算子・括弧の手前までを引数にする
+          arg = power();
+          while (peek() && (peek().k === "num" || peek().k === "var" || peek().k === "const")) {
+            const L = arg, R2 = power();
+            arg = function (e) { return cx.mul(L(e), R2(e)); };
+          }
+        }
         return ex ? function (e) { return cx.pow(f(arg(e)), ex(e)); } : function (e) { return f(arg(e)); };
       }
       throw new Error("unexpected " + tok.k);
@@ -223,7 +232,8 @@
     try { fa = parse(input); fb = parse(key); } catch (e) { return false; }
     const vars = Array.from(new Set(fa.vars.concat(fb.vars)));
     const tol = q.tolerance != null ? q.tolerance : 1e-9;
-    let tried = 0, ok = 0;
+    // upToConstant（不定積分）: 定数の差は同じとみなす
+    let tried = 0, ok = 0, d0 = null;
     for (let k = 0; k < 40 && ok < 6; k++) {
       const env = {};
       vars.forEach(function (v) { env[v] = C(0.3 + Math.random() * 2.2); });
@@ -231,9 +241,13 @@
       try { a = fa(env); b = fb(env); } catch (e) { continue; }
       if (!isFinite(a.re) || !isFinite(a.im) || !isFinite(b.re) || !isFinite(b.im)) continue;
       tried++;
-      if (!close(a, b, tol)) return false;
+      if (q.upToConstant) {
+        const d = cx.sub(a, b);
+        if (d0 === null) d0 = d;
+        else if (cx.abs(cx.sub(d, d0)) > tol * Math.max(1, cx.abs(a), cx.abs(b))) return false;
+      } else if (!close(a, b, tol)) return false;
       ok++;
-      if (!vars.length) break; // 定数なら 1 回で十分
+      if (!vars.length && !q.upToConstant) break; // 定数なら 1 回で十分
     }
     return tried > 0;
   }
@@ -247,7 +261,9 @@
   }
 
   function judge(q, raw) {
-    const input = normalize(raw);
+    let input = normalize(raw);
+    // 不定積分の積分定数（+C）は書いても書かなくてもよい
+    if (q.upToConstant) input = input.replace(/\+[cC]$/, "");
     if (!input) return false;
     const keys = (Array.isArray(q.answer) ? q.answer : [q.answer]).map(normalize);
     return keys.some(function (key) {
@@ -570,5 +586,5 @@
     window.scrollTo(0, 0);
   }
 
-  window.AnswerMode = { renderSubject: renderSubject, isActive: isActive, leave: leave, hash: hash, judge: judge, materialize: materialize };
+  window.AnswerMode = { _normalize: normalize, _parse: parse, renderSubject: renderSubject, isActive: isActive, leave: leave, hash: hash, judge: judge, materialize: materialize };
 })();

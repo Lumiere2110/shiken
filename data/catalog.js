@@ -101,7 +101,7 @@ window.EXAM_CATALOG = [
     description: "問題を見て最終的な答えを入力（途中式は採点しません）",
     kind: "subject",
     exams: [
-      { id: "calculus", name: "微分・積分", description: "極限・微分・積分の計算" },
+      { id: "calculus", name: "微分・積分", description: "関数の微分・積分の計算", file: "data/math/calculus.js" },
       { id: "complex", name: "複素解析学", description: "複素関数・留数・複素積分" },
       { id: "linalg", name: "線形代数", description: "行列・行列式・固有値・線形写像" },
       { id: "ode", name: "微分方程式", description: "常微分方程式の解法" },
