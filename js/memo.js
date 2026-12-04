@@ -52,6 +52,19 @@
     if (on) area.focus();
   }
 
+  // 受験画面の表示サイズ（倍率、0.8〜1.8）。css の --exam-zoom に渡す
+  const ZKEY = "shiken-zoom-v1";
+  let zoom = 1;
+  try { zoom = Number(localStorage.getItem(ZKEY)) || 1; } catch (e) { /* 既定のまま */ }
+  function setZoom(v) {
+    zoom = Math.round(Math.min(1.8, Math.max(0.8, v)) * 10) / 10;
+    document.documentElement.style.setProperty("--exam-zoom", zoom);
+    try { localStorage.setItem(ZKEY, String(zoom)); } catch (e) { /* 無視 */ }
+    const el = document.getElementById("zoomVal");
+    if (el) el.textContent = Math.round(zoom * 100) + "%";
+  }
+  setZoom(zoom);
+
   // 受験画面かどうか（タイマーの有無）を見て、ボタンを出し入れする
   function sync() {
     const inExam = !!bar.querySelector("#timer");
@@ -67,6 +80,17 @@
         if (currentKey() !== memoKey) show(true); // 別の試験に移った
         b.classList.add("primary");
       }
+      // 表示サイズ（文字の大きさ）の切り替え
+      const z = document.createElement("span");
+      z.className = "zoom-ctl";
+      z.innerHTML = '<button type="button" class="btn" data-zoom="-1" title="文字を小さく">A−</button>' +
+        '<span class="zoom-val" id="zoomVal"></span>' +
+        '<button type="button" class="btn" data-zoom="1" title="文字を大きく">A＋</button>';
+      z.querySelectorAll("[data-zoom]").forEach(function (btn) {
+        btn.onclick = function () { setZoom(zoom + Number(btn.dataset.zoom) * 0.1); };
+      });
+      bar.insertBefore(z, b);
+      setZoom(zoom);
     }
     if (!inExam && panel && !panel.hidden) show(false);
   }

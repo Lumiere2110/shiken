@@ -371,13 +371,11 @@ b.ng { color: var(--ng); }
 .rewrite-out .katex-display > .katex { text-align: left; }
 .rewrite-out.small { font-size: 1rem; margin: -4px 0 8px; }
 .mathkb { margin: 8px 0 12px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.mathkb-tabs { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
-.mathkb-tab { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .85rem; cursor: pointer; }
-.mathkb-tab.on { background: var(--primary); border-color: var(--primary); color: #fff; }
-.mathkb-keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.mathkb-keys[hidden] { display: none; }
+.mathkb-blocks { display: flex; gap: 14px; flex-wrap: wrap; }
+.mathkb-keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; flex: 1 1 18em; align-content: start; }
+.mathkb-keys.num .mathkb-key { font-weight: 700; }
 .mathkb-ctl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
-.mathkb-key { min-height: 42px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 1rem; cursor: pointer; overflow: hidden; }
+.mathkb-key { min-height: 2.6em; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 1rem; cursor: pointer; overflow: hidden; }
 .mathkb-key:hover { border-color: var(--primary); background: var(--primary-weak); }
 .mathkb-key:active { transform: translateY(1px); }
 .mathkb-ctl .mathkb-key { font-size: .9rem; }
@@ -396,12 +394,16 @@ b.ng { color: var(--ng); }
   .mathkb-key { min-height: 38px; font-size: .9rem; }
 }
 
-/* PC（横幅 1100px 以上）では受験画面を大きく表示する。
-   文字・ボタン・余白は rem 基準なので、ルートの文字サイズを画面幅に合わせて上げるだけで全体が拡大される。
-   午前（.in-cbt）は元から画面いっぱい、記述式・解答入力は横幅の上限を広げる。 */
-@media (min-width: 1100px) {
-  html.in-exam { font-size: clamp(18px, 1.5vw, 32px); }
-  html.in-exam body:not(.in-cbt) main { max-width: min(1700px, 94vw); }
+/* 受験画面の大きさ。
+   文字・ボタン・余白は rem 基準なので、受験中だけルートの文字サイズを上げると全体が拡大される。
+   PC（横幅 761px 以上）は画面幅に合わせて大きくし、上部の A−／A＋（--exam-zoom）でさらに調整できる。 */
+html.in-exam { font-size: calc(16px * var(--exam-zoom, 1)); }
+@media (min-width: 761px) {
+  html.in-exam { font-size: calc(clamp(18px, 1.1vw + 6px, 30px) * var(--exam-zoom, 1)); }
+  html.in-exam body:not(.in-cbt) main { max-width: min(1800px, 96vw); }
   html.in-exam .qimg { min-width: min(100%, 720px); height: auto; }
-  html.in-exam .mathkb { max-width: 46em; }
 }
+.zoom-ctl { display: inline-flex; align-items: center; gap: 4px; }
+.zoom-ctl .btn { padding: 4px 10px; font-size: 14px; }
+.zoom-val { min-width: 3.2em; text-align: center; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .zoom-val { display: none; } }

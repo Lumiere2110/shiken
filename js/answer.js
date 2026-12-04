@@ -575,7 +575,7 @@
       '<div class="qtext math">' + nl2br(q.text) + "</div>" + figuresHtml(q) +
       '<label class="answer-label">答え' + (q.unit ? "（単位: " + esc(q.unit) + "）" : "") +
       '<input type="text" id="ansInput" class="essay-input" autocomplete="off" spellcheck="false" value="' + esc(s.answers[i]) + '"' + (checked ? " disabled" : "") + ' placeholder="最終的な答えを入力"></label>' +
-      (checked ? "" : rewriteHtml(s, i) + (useKeyboard(s) ? keyboardHtml() : "")) +
+      (checked ? "" : rewriteHtml(s, i) + (useKeyboard(s) ? keyboardHtml(s) : "")) +
       (checked ? '<div class="feedback ' + (ok ? "ok" : "ng") + '"><b>' + (ok ? "○ 正解" : "× 不正解") + '</b><p class="math">正解: ' + esc(displayAnswer(q)) + "</p>" +
         (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") + "</div>" : "") +
       '<div class="qnav"><button class="btn" id="prevBtn"' + (i === 0 ? " disabled" : "") + ">‹ 前へ</button>" +
@@ -606,39 +606,32 @@
 
   // ---------- 数式キーボード（数学・物理学） ----------
   // ins の "|" は入力後のカーソル位置。文字を選択してから押すと、選択部分を | の位置に入れる。
-  const KB_TABS = [
-    { name: "基本", keys: [
-      ["$x$", "x"], ["$y$", "y"], ["$\\square^{\\square}$", "^(|)"], ["$x^2$", "^2"], ["$\\frac{\\square}{\\square}$", "(|)/()"], ["$\\sqrt{\\square}$", "sqrt(|)"],
-      ["$($", "("], ["$)$", ")"], ["$\\pi$", "pi"], ["$e$", "e"], ["$i$", "i"], ["$|\\square|$", "abs(|)"],
-      ["$+$", "+"], ["$-$", "-"], ["$\\times$", "*"], ["$\\div$", "/"], ["$=$", "="], ["$,$", ", "]
-    ] },
-    { name: "関数", keys: [
-      ["$\\sin$", "sin(|)"], ["$\\cos$", "cos(|)"], ["$\\tan$", "tan(|)"], ["$\\log$", "log(|)"], ["$e^{\\square}$", "e^(|)"], ["$\\sqrt{\\square}$", "sqrt(|)"],
-      ["$\\arcsin$", "arcsin(|)"], ["$\\arccos$", "arccos(|)"], ["$\\arctan$", "arctan(|)"], ["$\\sinh$", "sinh(|)"], ["$\\cosh$", "cosh(|)"], ["$|\\square|$", "abs(|)"],
-      ["$\\sin^2$", "sin^2(|)"], ["$\\cos^2$", "cos^2(|)"], ["$x^{-1}$", "^(-1)"], ["$\\frac{1}{\\square}$", "1/(|)"], ["$($", "("], ["$)$", ")"]
-    ] },
-    { name: "物理", keys: [
-      ["$\\times 10^{\\square}$", "*10^(|)"], ["$t$", "t"], ["$m$", "m"], ["$v$", "v"], ["$a$", "a"], ["$g$", "g"],
-      ["$k$", "k"], ["$q$", "q"], ["$r$", "r"], ["$R$", "R"], ["$L$", "L"], ["$C$", "C"],
-      ["$\\square^{\\square}$", "^(|)"], ["$\\frac{\\square}{\\square}$", "(|)/()"], ["$\\sqrt{\\square}$", "sqrt(|)"], ["$\\pi$", "pi"], ["$($", "("], ["$)$", ")"]
-    ] },
-    { name: "数字", keys: [
-      ["7", "7"], ["8", "8"], ["9", "9"], ["$\\div$", "/"], ["$($", "("], ["$)$", ")"],
-      ["4", "4"], ["5", "5"], ["6", "6"], ["$\\times$", "*"], ["$\\square^{\\square}$", "^(|)"], ["$\\sqrt{\\square}$", "sqrt(|)"],
-      ["1", "1"], ["2", "2"], ["3", "3"], ["$-$", "-"], ["0", "0"], [".", "."]
-    ] }
+  // タブの切り替えなしで全てのキーを 1 画面に並べる（左: 数字と演算、右: 文字・記号・関数、物理学は変数も）
+  const KB_NUM = [
+    ["7", "7"], ["8", "8"], ["9", "9"], ["$\\div$", "/"], ["$($", "("],
+    ["4", "4"], ["5", "5"], ["6", "6"], ["$\\times$", "*"], ["$)$", ")"],
+    ["1", "1"], ["2", "2"], ["3", "3"], ["$-$", "-"], ["$=$", "="],
+    ["0", "0"], [".", "."], ["$,$", ", "], ["$+$", "+"], ["$\\pi$", "pi"]
   ];
-  let kbTab = 0;
+  const KB_FN = [
+    ["$x$", "x"], ["$y$", "y"], ["$e$", "e"], ["$i$", "i"], ["$|\\square|$", "abs(|)"],
+    ["$\\square^{\\square}$", "^(|)"], ["$x^2$", "^2"], ["$\\sqrt{\\square}$", "sqrt(|)"], ["$\\frac{\\square}{\\square}$", "(|)/()"], ["$x^{-1}$", "^(-1)"],
+    ["$\\sin$", "sin(|)"], ["$\\cos$", "cos(|)"], ["$\\tan$", "tan(|)"], ["$\\log$", "log(|)"], ["$e^{\\square}$", "e^(|)"],
+    ["$\\arcsin$", "arcsin(|)"], ["$\\arccos$", "arccos(|)"], ["$\\arctan$", "arctan(|)"], ["$\\sinh$", "sinh(|)"], ["$\\cosh$", "cosh(|)"]
+  ];
+  const KB_PHYS = [
+    ["$\\times 10^{\\square}$", "*10^(|)"], ["$t$", "t"], ["$m$", "m"], ["$v$", "v"], ["$a$", "a"],
+    ["$g$", "g"], ["$k$", "k"], ["$q$", "q"], ["$r$", "r"], ["$R$", "R"]
+  ];
   function useKeyboard(s) { return s.data.keyboard != null ? !!s.data.keyboard : s.g.id === "math" || s.g.id === "physics"; }
-  function keyboardHtml() {
-    return '<div class="mathkb" id="mathkb"><div class="mathkb-tabs">' + KB_TABS.map(function (tb, k) {
-      return '<button type="button" class="mathkb-tab' + (k === kbTab ? " on" : "") + '" data-kbtab="' + k + '">' + tb.name + "</button>";
-    }).join("") + "</div>" +
-      KB_TABS.map(function (tb, k) {
-        return '<div class="mathkb-keys"' + (k === kbTab ? "" : " hidden") + ' data-kbpane="' + k + '">' + tb.keys.map(function (key) {
-          return '<button type="button" class="mathkb-key" data-ins="' + esc(key[1]) + '">' + key[0] + "</button>";
-        }).join("") + "</div>";
-      }).join("") +
+  function keyboardHtml(s) {
+    function block(keys, cls) {
+      return '<div class="mathkb-keys ' + cls + '">' + keys.map(function (key) {
+        return '<button type="button" class="mathkb-key" data-ins="' + esc(key[1]) + '">' + key[0] + "</button>";
+      }).join("") + "</div>";
+    }
+    return '<div class="mathkb" id="mathkb"><div class="mathkb-blocks">' + block(KB_NUM, "num") + block(KB_FN, "fn") +
+      (s.g.id === "physics" ? block(KB_PHYS, "phys") : "") + "</div>" +
       '<div class="mathkb-ctl"><button type="button" class="mathkb-key" data-kbctl="left">←</button><button type="button" class="mathkb-key" data-kbctl="right">→</button>' +
       '<button type="button" class="mathkb-key" data-kbctl="back">⌫</button><button type="button" class="mathkb-key" data-kbctl="clear">クリア</button></div></div>';
   }
@@ -647,13 +640,6 @@
     if (!kb) return;
     // ボタンを押しても入力欄のカーソルが外れないようにする
     kb.addEventListener("mousedown", function (ev) { if (ev.target.closest("button")) ev.preventDefault(); });
-    kb.querySelectorAll("[data-kbtab]").forEach(function (b) {
-      b.onclick = function () {
-        kbTab = Number(b.dataset.kbtab);
-        kb.querySelectorAll("[data-kbtab]").forEach(function (x) { x.classList.toggle("on", x === b); });
-        kb.querySelectorAll("[data-kbpane]").forEach(function (x) { x.hidden = Number(x.dataset.kbpane) !== kbTab; });
-      };
-    });
     kb.querySelectorAll("[data-ins]").forEach(function (b) {
       b.onclick = function () {
         const v = inp.value, a = inp.selectionStart == null ? v.length : inp.selectionStart, z = inp.selectionEnd == null ? v.length : inp.selectionEnd;
