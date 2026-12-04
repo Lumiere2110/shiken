@@ -383,6 +383,7 @@ b.ng { color: var(--ng); }
 .memo-head .btn { padding: 4px 10px; }
 .memo-area { flex: 1; width: 100%; box-sizing: border-box; border: 0; padding: 10px 12px; resize: none; background: transparent; color: var(--text); font: inherit; line-height: 1.6; outline: none; }
 @media (max-width: 600px) {
-  .memo-panel { right: 8px; left: 8px; bottom: 8px; width: auto; height: 40vh; resize: none; }
+  .memo-panel { right: 8px; left: 8px; bottom: 8px; width: auto; height: 36vh; resize: none; }
+  body.memo-open main { padding-bottom: calc(36vh + 16px); }
   .mathkb-key { min-height: 38px; font-size: .9rem; }
 }

@@ -262,6 +262,8 @@
       if (tok.k === "const") return { s: tok.n === "pi" ? "\\pi" : tok.n };
       if (tok.k === "var") return { s: tok.v };
       if (tok.k === "(") {
+        // 入力途中の空の括弧（雛形の空欄）は □ で表示
+        if (!peek() || peek().k === ")") { if (peek()) p++; return { s: "\\left(\\square\\right)", inner: "\\square" }; }
         const x = expr();
         if (peek() && peek().k === ")") p++;
         return { s: "\\left(" + x.s + "\\right)", inner: x.s };
@@ -270,7 +272,11 @@
         let ex = null;
         if (peek() && peek().k === "^") { p++; ex = atom(); }
         let arg;
-        if (peek() && peek().k === "(") { p++; arg = expr().s; if (peek() && peek().k === ")") p++; }
+        if (peek() && peek().k === "(") {
+          p++;
+          if (!peek() || peek().k === ")") { if (peek()) p++; arg = "\\square"; }
+          else { arg = expr().s; if (peek() && peek().k === ")") p++; }
+        }
         else arg = power().s;
         if (tok.v === "sqrt") return { s: "\\sqrt{" + arg + "}" };
         if (tok.v === "abs") return { s: "\\left|" + arg + "\\right|" };
@@ -674,15 +680,18 @@
       };
     });
   }
+  let previewSeq = 0;
   function updatePreview(inp) {
     const el = document.getElementById("ansPreview");
     if (!el) return;
+    const seq = ++previewSeq; // 古い描画が後から上書きしないように
     const v = inp.value.trim();
     if (!v) { el.innerHTML = '<span class="note">ここに入力した式が表示されます</span>'; return; }
     let tex = null;
     try { tex = toTex(normalize(v)); } catch (e) { tex = null; }
     if (tex === null) { el.innerHTML = '<span class="note">式として読み取れません（括弧の対応などを確認）</span>'; return; }
     loadKatex().then(function () {
+      if (seq !== previewSeq) return;
       if (window.katex) { try { window.katex.render(tex, el, { throwOnError: false }); return; } catch (e) { /* 下へ */ } }
       el.textContent = v;
     });
