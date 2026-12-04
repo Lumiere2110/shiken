@@ -361,7 +361,15 @@ b.ng { color: var(--ng); }
 }
 
 /* 数式キーボード（数学・物理学） */
-.ans-preview { min-height: 2.4em; margin: 8px 0; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--bg); overflow-x: auto; font-size: 1.15rem; }
+.rewrite { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 6px; }
+.rewrite-box { margin: 6px 0 10px; padding: 8px 12px 10px; border: 1px solid var(--primary); border-radius: 8px; background: var(--primary-weak); }
+.rewrite-box[hidden] { display: none; }
+.rewrite-label { font-size: .8rem; font-weight: 700; color: var(--primary); margin-bottom: 4px; }
+.rewrite-label .note { font-weight: 400; margin-left: 6px; }
+.rewrite-out { min-height: 1.6em; font-size: 1.2rem; overflow-x: auto; overflow-y: hidden; padding: 4px 0; word-break: break-word; }
+.rewrite-out .katex-display { margin: 4px 0; text-align: left; }
+.rewrite-out .katex-display > .katex { text-align: left; }
+.rewrite-out.small { font-size: 1rem; margin: -4px 0 8px; }
 .mathkb { margin: 8px 0 12px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .mathkb-tabs { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
 .mathkb-tab { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .85rem; cursor: pointer; }

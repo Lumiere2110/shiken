@@ -541,6 +541,7 @@
     };
     session.answers = session.qs.map(function () { return ""; });
     session.checked = session.qs.map(function () { return false; });
+    session.rewritten = session.qs.map(function () { return null; }); // 「回答を書き換え」で表示した答え
     window.onbeforeunload = function () { return "解答中です。"; };
     renderQuestion();
     if (timerId) clearInterval(timerId);
@@ -574,7 +575,7 @@
       '<div class="qtext math">' + nl2br(q.text) + "</div>" + figuresHtml(q) +
       '<label class="answer-label">答え' + (q.unit ? "（単位: " + esc(q.unit) + "）" : "") +
       '<input type="text" id="ansInput" class="essay-input" autocomplete="off" spellcheck="false" value="' + esc(s.answers[i]) + '"' + (checked ? " disabled" : "") + ' placeholder="最終的な答えを入力"></label>' +
-      (useKeyboard(s) && !checked ? '<div class="ans-preview math-preview" id="ansPreview"></div>' + keyboardHtml() : "") +
+      (checked ? "" : rewriteHtml(s, i) + (useKeyboard(s) ? keyboardHtml() : "")) +
       (checked ? '<div class="feedback ' + (ok ? "ok" : "ng") + '"><b>' + (ok ? "○ 正解" : "× 不正解") + '</b><p class="math">正解: ' + esc(displayAnswer(q)) + "</p>" +
         (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") + "</div>" : "") +
       '<div class="qnav"><button class="btn" id="prevBtn"' + (i === 0 ? " disabled" : "") + ">‹ 前へ</button>" +
@@ -583,10 +584,10 @@
       "</div></section></div>";
 
     const inp = document.getElementById("ansInput");
-    function changed() { s.answers[i] = inp.value; updatePreview(inp); }
-    inp.oninput = changed;
+    function changed() { s.answers[i] = inp.value; inp.dispatchEvent(new Event("input")); }
+    inp.oninput = function () { s.answers[i] = inp.value; };
     bindKeyboard(inp, changed);
-    updatePreview(inp);
+    bindRewrite(s, i, inp);
     inp.onkeydown = function (ev) {
       if (ev.key !== "Enter" || ev.isComposing) return;
       const cb = document.getElementById("checkBtn");
@@ -680,21 +681,42 @@
       };
     });
   }
-  let previewSeq = 0;
-  function updatePreview(inp) {
-    const el = document.getElementById("ansPreview");
-    if (!el) return;
-    const seq = ++previewSeq; // 古い描画が後から上書きしないように
-    const v = inp.value.trim();
-    if (!v) { el.innerHTML = '<span class="note">ここに入力した式が表示されます</span>'; return; }
+  // ---------- 「回答を書き換え」: 入力した答えを、数式（数学・物理学）や普通の文字として別の枠に表示 ----------
+  let rewriteSeq = 0;
+  function renderAnswer(el, v, asMath) {
+    const seq = ++rewriteSeq; // 古い描画が後から上書きしないように
+    el.dataset.seq = seq;
+    if (!v) { el.innerHTML = '<span class="note">答えが入力されていません</span>'; return; }
+    if (!asMath) { el.textContent = v; return; }
     let tex = null;
     try { tex = toTex(normalize(v)); } catch (e) { tex = null; }
     if (tex === null) { el.innerHTML = '<span class="note">式として読み取れません（括弧の対応などを確認）</span>'; return; }
     loadKatex().then(function () {
-      if (seq !== previewSeq) return;
-      if (window.katex) { try { window.katex.render(tex, el, { throwOnError: false }); return; } catch (e) { /* 下へ */ } }
+      if (el.dataset.seq !== String(seq)) return;
+      if (window.katex) { try { window.katex.render(tex, el, { throwOnError: false, displayMode: true }); return; } catch (e) { /* 下へ */ } }
       el.textContent = v;
     });
+  }
+  function rewriteHtml(s, i) {
+    const done = s.rewritten[i] != null;
+    return '<div class="rewrite"><button type="button" class="btn" id="rewriteBtn">回答を書き換え</button>' +
+      '<span class="note">入力した答えを' + (useKeyboard(s) ? "数式" : "文字") + 'にして下の枠に表示します</span></div>' +
+      '<div class="rewrite-box"' + (done ? "" : " hidden") + ' id="rewriteBox"><div class="rewrite-label">書き換えた回答<span class="note" id="rewriteStale" hidden>（入力が変わりました。もう一度押すと更新されます）</span></div>' +
+      '<div class="rewrite-out" id="rewriteOut"></div></div>';
+  }
+  function bindRewrite(s, i, inp) {
+    const btn = document.getElementById("rewriteBtn");
+    if (!btn) return;
+    const box = document.getElementById("rewriteBox"), out = document.getElementById("rewriteOut"), stale = document.getElementById("rewriteStale");
+    function show() {
+      box.hidden = false;
+      renderAnswer(out, s.rewritten[i].trim(), useKeyboard(s));
+      stale.hidden = s.rewritten[i] === inp.value;
+    }
+    btn.addEventListener("mousedown", function (ev) { ev.preventDefault(); }); // 入力欄のカーソルを外さない
+    btn.onclick = function () { s.rewritten[i] = inp.value; show(); };
+    inp.addEventListener("input", function () { if (s.rewritten[i] != null) stale.hidden = s.rewritten[i] === inp.value; });
+    if (s.rewritten[i] != null) show();
   }
 
   function displayAnswer(q) { return q.answerDisplay || (Array.isArray(q.answer) ? q.answer[0] : q.answer); }
@@ -745,7 +767,8 @@
         return '<details class="ans ' + (r.ok ? "ok" : "ng") + '"' + (r.ok ? "" : " open") + '><summary><span class="mark">' + (r.ok ? "○" : "×") + "</span> 問" + (k + 1) +
           (r.q.type || r.q.category ? "　" + esc(r.q.type || r.q.category) : "") + (isTest ? "　" + (r.ok ? fmtPts(r.pts) : 0) + " / " + fmtPts(r.pts) + " 点" : "") + "</summary>" +
           '<div class="qtext math">' + nl2br(r.q.text) + "</div>" + figuresHtml(r.q) +
-          "<p>あなたの答え: " + (r.ans ? "<code>" + esc(r.ans) + "</code>" : "未解答") + '</p><p class="math">正解: ' + esc(displayAnswer(r.q)) + "</p>" +
+          "<p>あなたの答え: " + (r.ans ? "<code>" + esc(r.ans) + "</code>" : "未解答") + "</p>" +
+          (r.ans && useKeyboard(s) ? '<div class="rewrite-out small" data-rend="' + k + '"></div>' : "") + '<p class="math">正解: ' + esc(displayAnswer(r.q)) + "</p>" +
           (r.q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(r.q.explanation) + "</p></div>" : "") + "</details>";
       }).join("") + "</div></section>";
     document.getElementById("again").onclick = function () {
@@ -757,6 +780,7 @@
     if (rw) rw.onclick = function () {
       start(s.g, s.e, s.data, { kind: "practice", type: "間違えた問題の類題", noTimer: true }, wrong.map(function (r) { return r.src; }));
     };
+    ctx.app.querySelectorAll("[data-rend]").forEach(function (el) { renderAnswer(el, results[Number(el.dataset.rend)].ans, true); });
     typeset(ctx.app);
     window.scrollTo(0, 0);
   }
