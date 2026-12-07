@@ -110,7 +110,7 @@ window.EXAM_CATALOG = [
       { id: "complex", name: "複素解析学", description: "複素関数・留数・複素積分" },
       { id: "linalg", name: "線形代数", description: "行列・行列式・固有値・線形写像" },
       { id: "ode", name: "微分方程式", description: "常微分方程式の解法" },
-      { id: "infomath", name: "情報数学", description: "集合・論理・数え上げ・グラフ・整数" }
+      { id: "infomath", name: "情報数学", description: "集合と論理・写像・2項関係・順序集合と束・同値関係", file: "data/math/infomath.js" }
     ]
   },
   {
@@ -134,7 +134,10 @@ window.EXAM_CATALOG = [
     kind: "subject",
     exams: [
       { id: "algorithm", name: "アルゴリズム", description: "探索・整列・計算量・データ構造" },
-      { id: "programming", name: "プログラミング", description: "プログラムの実行結果・文法" }
+      { id: "c", name: "C言語", description: "C 言語のプログラムの実行結果・文法" },
+      { id: "python", name: "Python", description: "Python のプログラムの実行結果・文法" },
+      { id: "java", name: "Java", description: "Java のプログラムの実行結果・文法" },
+      { id: "html", name: "HTML", description: "HTML のタグ・要素・属性" }
     ]
   },
   {

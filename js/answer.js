@@ -337,7 +337,53 @@
     return s;
   }
 
+  // ---------- 集合で答える問題（match: "set"） ----------
+  // {1, 2} と {2,1,1} は同じ。外側の { } は省略可。( ) は順序対（順番を区別）。
+  // 「なし」「∅」「空集合」は空集合 {}。要素どうしの区切りはカンマ・読点。
+  function canonSet(raw) {
+    let s = String(raw || "").normalize("NFKC").replace(/[\s　]+/g, "")
+      .replace(/[、，]/g, ",").replace(/なし|空集合|∅|φ|ϕ|Ø/g, "{}").toLowerCase();
+    if (!s) return null;
+    // 外側の { } を省略した書き方（例: 2,5 や {1},{2}）も受け付ける
+    return canonParse(s) || canonParse("{" + s + "}");
+  }
+  function canonParse(s) {
+    if (s[0] !== "{") return null;
+    let i = 0;
+    function item() {
+      const c = s[i];
+      if (c === "{" || c === "(") {
+        const close = c === "{" ? "}" : ")";
+        i++;
+        const parts = [];
+        if (s[i] === close) { i++; }
+        else {
+          for (;;) {
+            parts.push(item());
+            if (s[i] === ",") { i++; continue; }
+            if (s[i] === close) { i++; break; }
+            throw new Error("bad set");
+          }
+        }
+        if (c === "(") return "(" + parts.join(",") + ")";
+        const uniq = Array.from(new Set(parts)).sort(function (a, b) { return a.localeCompare(b, "ja", { numeric: true }); });
+        return "{" + uniq.join(",") + "}";
+      }
+      let j = i;
+      while (j < s.length && ",{}()".indexOf(s[j]) < 0) j++;
+      if (j === i) throw new Error("empty item");
+      const atom = s.slice(i, j); i = j;
+      return atom;
+    }
+    try { const v = item(); return i === s.length ? v : null; } catch (e) { return null; }
+  }
+
   function judge(q, raw) {
+    if (q.match === "set") {
+      const a = canonSet(raw);
+      if (a === null) return false;
+      return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(function (k) { return canonSet(k) === a; });
+    }
     let input = normalize(raw);
     // 不定積分の積分定数（+C）は書いても書かなくてもよい
     if (q.upToConstant) input = input.replace(/\+[cC]$/, "");
@@ -519,6 +565,10 @@
   }
 
   function inputHelpHtml(data) {
+    if (data.help) {
+      return '<details class="ans"><summary>答えの書き方</summary><ul class="note">' +
+        data.help.map(function (h) { return "<li>" + h + "</li>"; }).join("") + "</ul></details>";
+    }
     if (data.match === "exact") {
       return '<details class="ans"><summary>答えの書き方</summary><ul class="note">' +
         "<li>最終的な答えだけを書きます。</li><li>句読点（。、？！など）、空白、大文字・小文字の違いは無視して判定します。</li>" +
