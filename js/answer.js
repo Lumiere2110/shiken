@@ -378,7 +378,28 @@
     try { const v = item(); return i === s.length ? v : null; } catch (e) { return null; }
   }
 
+  // ---------- プログラムの問題 ----------
+  // match: "output" … 実行結果。行頭の空白は区別し、行中の空白・タブの数と行末の空白、前後の空行は無視
+  function normOutput(s) {
+    const lines = String(s || "").normalize("NFKC").replace(/\r/g, "").split("\n").map(function (line) {
+      const lead = line.match(/^ */)[0];
+      const rest = line.slice(lead.length).replace(/[\t ]+/g, " ").replace(/ +$/, "");
+      return rest ? lead + rest : "";
+    });
+    while (lines.length && !lines[0]) lines.shift();
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+    return lines.join("\n");
+  }
+  // match: "code" … 穴埋め。空白と末尾の ; は無視
+  function normCode(s) { return String(s || "").normalize("NFKC").replace(/\s+/g, "").replace(/;+$/, ""); }
+
   function judge(q, raw) {
+    if (q.match === "output" || q.match === "code") {
+      const f = q.match === "output" ? normOutput : normCode, a = f(raw);
+      if (!a) return false;
+      return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(function (k) { return f(k) === a; });
+    }
+    if (q.match === "ai") return false; // AI 採点（gradeAI）の結果を使う
     if (q.match === "set") {
       const a = canonSet(raw);
       if (a === null) return false;
@@ -498,21 +519,35 @@
     const recs = hist[historyKey(g, e, "test")] || [];
     const best = recs.length ? Math.max.apply(null, recs.map(function (r) { return r.rate; })) : null;
     const cats = groups(data);
+    // 問題の形式（format: "出力予測" など）がある科目は、形式を選んで受けられる
+    const formats = [];
+    data.questions.forEach(function (q) { if (q.format && formats.indexOf(q.format) < 0) formats.push(q.format); });
+    const fmtChecks = formats.length ? '<fieldset class="opts"><legend>出題する形式</legend>' + formats.map(function (f) {
+      return '<label><input type="checkbox" class="fmtSel" value="' + esc(f) + '" checked> ' + esc(f) + "</label>";
+    }).join("") + "</fieldset>" : "";
+    const custom = formats.length ? '<h2>分野と形式を選んで練習</h2><div class="subject-test custom">' +
+      '<label>分野 <select id="cuCat"><option value="">すべての分野</option>' + cats.map(function (c) { return "<option>" + esc(c.name) + "</option>"; }).join("") + "</select></label> " +
+      '<label>形式 <select id="cuFmt"><option value="">すべての形式</option>' + formats.map(function (f) { return "<option>" + esc(f) + "</option>"; }).join("") + "</select></label> " +
+      '<label>問題数 <select id="cuN"><option>5</option><option selected>10</option><option>20</option></select></label>' +
+      '<p class="note">1 問ごとに答え合わせできます。数値やプログラムは解くたびに変わります。</p>' +
+      '<button class="btn primary" id="cuBtn">練習を始める</button> <span class="note" id="cuMsg"></span></div>' : "";
     let ti = 0;
     ctx.app.innerHTML = ctx.breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name, href: "#/" + g.id }, { label: e.name }]) +
       '<section class="start"><h1>' + esc(data.title || e.name) + "</h1>" +
-      '<div class="subject-test"><h2>100 点満点テスト</h2>' +
-      "<p>全 " + data.questions.length + " 種類の問題からランダムに " + testN + " 問（各 " + fmtPts(100 / testN) + " 点）出題します。数値は解くたびに変わります。" +
-      (data.timeLimit ? "制限時間 " + data.timeLimit + " 分。" : "") + "</p>" +
+      '<div class="subject-test"><h2>' + (formats.length ? "総合問題（100 点満点）" : "100 点満点テスト") + "</h2>" +
+      "<p>" + (formats.length ? "すべての分野から、いろいろな形式で" : "全 " + data.questions.length + " 種類の問題から") + "ランダムに " + testN + " 問（各 " + fmtPts(100 / testN) + " 点）出題します。" +
+      (formats.length ? "" : "数値は解くたびに変わります。") + (data.timeLimit ? "制限時間 " + data.timeLimit + " 分。" : "") + "</p>" +
       (recs.length ? '<p class="note">受験 ' + recs.length + " 回 ・ 最高 " + best + " 点 ・ 前回 " + recs[recs.length - 1].rate + " 点</p>" : "") +
+      fmtChecks +
       (data.timeLimit ? '<label><input type="checkbox" id="optNoTimer"> 制限時間なし</label>' : "") +
-      '<button class="btn primary big" id="testBtn">テストを開始する</button></div>' +
+      '<button class="btn primary big" id="testBtn">テストを開始する</button> <span class="note" id="testMsg"></span></div>' + custom +
       '<h2>問題の種類別に練習</h2><p class="note">種類を選ぶと、その種類の問題を ' + (data.practiceCount || 5) + " 問（数値違いの類題）続けて解けます。1 問ごとに答え合わせできます。</p>" +
       cats.map(function (cat) {
         return '<h3 class="cat-h">' + esc(cat.name) + '</h3><div class="list">' + cat.types.map(function (t) {
           const idx = ti++;
           const r = hist[historyKey(g, e, "type:" + t.name)] || [];
-          return '<a class="row" href="javascript:void 0" data-type="' + idx + '"><span class="row-title">' + esc(t.name) + '</span><span class="row-meta">' +
+          const tf = t.qs[0].format;
+          return '<a class="row" href="javascript:void 0" data-type="' + idx + '"><span class="row-title">' + (tf ? '<span class="tag fmt">' + esc(tf) + "</span> " : "") + esc(t.name) + '</span><span class="row-meta">' +
             (r.length ? "練習 " + r.length + " 回 ・ 前回 " + r[r.length - 1].rate + "%" : "未練習") + '</span><span class="chev">›</span></a>';
         }).join("") + "</div>";
       }).join("") +
@@ -522,7 +557,20 @@
     cats.forEach(function (cat) { cat.types.forEach(function (t) { flat.push(t); }); });
     document.getElementById("testBtn").onclick = function () {
       const nt = document.getElementById("optNoTimer");
-      start(g, e, data, { kind: "test", noTimer: !data.timeLimit || (nt && nt.checked) }, pickTest(data, testN));
+      let src = data;
+      if (formats.length) {
+        const on = Array.from(document.querySelectorAll(".fmtSel:checked")).map(function (x) { return x.value; });
+        if (!on.length) { document.getElementById("testMsg").textContent = "形式を 1 つ以上選んでください。"; return; }
+        src = { questions: data.questions.filter(function (q) { return on.indexOf(q.format) >= 0; }) };
+      }
+      start(g, e, data, { kind: "test", noTimer: !data.timeLimit || (nt && nt.checked) }, pickMixed(src.questions, testN));
+    };
+    const cu = document.getElementById("cuBtn");
+    if (cu) cu.onclick = function () {
+      const c = document.getElementById("cuCat").value, f = document.getElementById("cuFmt").value, n = Number(document.getElementById("cuN").value);
+      const pool = data.questions.filter(function (q) { return (!c || q.category === c) && (!f || q.format === f); });
+      if (!pool.length) { document.getElementById("cuMsg").textContent = "この組み合わせの問題はありません。"; return; }
+      start(g, e, data, { kind: "practice", type: (c || "全分野") + "・" + (f || "全形式"), noTimer: true }, pickMixed(pool, n));
     };
     ctx.app.querySelectorAll("[data-type]").forEach(function (a) {
       a.onclick = function (ev) {
@@ -548,6 +596,13 @@
       if (!added) break;
       order = shuffle(order);
     }
+    return shuffle(out);
+  }
+  // 分野・形式を混ぜて n 問。カテゴリが偏らないように選び、足りなければ類題を作れる問題をくり返し使う
+  function pickMixed(qs, n) {
+    const out = pickTest({ questions: qs }, n);
+    const rep = qs.filter(function (q) { return typeof q.generate === "function" || (Array.isArray(q.variants) && q.variants.length > 1); });
+    while (out.length < n && rep.length) out.push(rep[Math.floor(Math.random() * rep.length)]);
     return shuffle(out);
   }
   // 種類別練習: その種類の問題を n 問。数値を作れる問題は同じ問題から何度でも類題を作る
@@ -592,6 +647,8 @@
     session.answers = session.qs.map(function () { return ""; });
     session.checked = session.qs.map(function () { return false; });
     session.rewritten = session.qs.map(function () { return null; }); // 「回答を書き換え」で表示した答え
+    session.manual = session.qs.map(function () { return null; });    // プログラムを書く問題の採点（true/false、未採点は null）
+    session.reasons = session.qs.map(function () { return ""; });     // Claude の採点理由
     window.onbeforeunload = function () { return "解答中です。"; };
     renderQuestion();
     if (timerId) clearInterval(timerId);
@@ -611,39 +668,100 @@
 
   function modeTitle(s) { return s.opts.kind === "test" ? "100 点満点テスト" : "練習：" + s.opts.type; }
 
+  // ---------- プログラムの表示・選択肢・複数行の解答欄 ----------
+  // q.code    … 問題のプログラム（【A】は空欄、// ←(ア) などの印はそのまま表示）
+  // q.choices … 選択肢の配列。ボタンで選び、答えは a, b, c… の記号（match: "set"）
+  // q.multiline … 複数行の解答欄（実行結果・プログラムを書く問題）
+  const CH_LABELS = ["a", "b", "c", "d", "e", "f"];
+  function codeHtml(q) {
+    if (!q.code) return "";
+    return '<pre class="code">' + esc(q.code).replace(/【([A-Zア-ン])】/g, '<span class="blank">$1</span>') + "</pre>";
+  }
+  function isLong(q) { return !!q.multiline; }
+  function answerBlock(text, long) {
+    return long ? '<pre class="code answer-pre">' + esc(text) + "</pre>" : '<span class="math">' + esc(text) + "</span>";
+  }
+  function answerFieldHtml(s, i, q, checked) {
+    if (q.choices) {
+      return '<div class="choice-list">' + q.choices.map(function (c, k) {
+        const lab = CH_LABELS[k], on = s.answers[i] === lab;
+        return '<button type="button" class="choice-btn' + (on ? " chosen" : "") + '" data-choice="' + lab + '"' + (checked ? " disabled" : "") + "><b>" + lab + "</b> " + esc(c) + "</button>";
+      }).join("") + '</div><input type="hidden" id="ansInput" value="' + esc(s.answers[i]) + '">';
+    }
+    const ph = q.placeholder || (q.match === "ai" ? "プログラムをすべて書く" : q.match === "output" ? "表示される内容をそのまま書く（改行も含める）" : "最終的な答えを入力");
+    if (isLong(q)) {
+      return '<label class="answer-label">' + (q.match === "ai" ? "プログラム" : "答え") +
+        '<textarea id="ansInput" class="essay-input code-input" rows="' + (q.rows || (q.match === "ai" ? 14 : 6)) + '" autocomplete="off" spellcheck="false"' + (checked ? " disabled" : "") + ' placeholder="' + esc(ph) + '">' + esc(s.answers[i]) + "</textarea></label>";
+    }
+    return '<label class="answer-label">答え' + (q.unit ? "（単位: " + esc(q.unit) + "）" : "") +
+      '<input type="text" id="ansInput" class="essay-input' + (q.match === "code" ? " code-input" : "") + '" autocomplete="off" spellcheck="false" value="' + esc(s.answers[i]) + '"' + (checked ? " disabled" : "") + ' placeholder="' + esc(ph) + '"></label>';
+  }
+  // 正誤（プログラムを書く問題は、自己採点か Claude の採点結果）
+  function judgeAt(s, k) {
+    const q = s.qs[k];
+    if (q.match === "ai") return s.manual[k] === true;
+    return judge(q, s.answers[k]);
+  }
+
   function renderQuestion() {
     const s = session, i = s.cur, q = s.qs[i];
     const practice = s.opts.kind === "practice";
-    const checked = s.checked[i], ok = checked && judge(q, s.answers[i]);
+    const checked = s.checked[i], ok = checked && judgeAt(s, i);
+    const ai = q.match === "ai";
     ctx.topbarRight.innerHTML = '<span class="timer" id="timer"></span><button class="btn danger" id="finishBtn">終了して採点</button>';
+    let fb = "";
+    if (checked && ai) {
+      fb = '<div class="feedback"><b>模範解答（例）</b>' + answerBlock(displayAnswer(q), true) +
+        (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") +
+        '<p class="note">プログラムの書き方は 1 通りではありません。模範解答と見比べて、自分のプログラムが課題どおりに動くか判定してください（結果画面では Claude にまとめて採点してもらうこともできます）。</p>' +
+        '<div class="actions"><button class="btn' + (s.manual[i] === true ? " primary" : "") + '" data-self="1">○ 正しく動く</button><button class="btn' + (s.manual[i] === false ? " primary" : "") + '" data-self="0">× 動かない・違う</button></div></div>';
+    } else if (checked) {
+      fb = '<div class="feedback ' + (ok ? "ok" : "ng") + '"><b>' + (ok ? "○ 正解" : "× 不正解") + "</b><p>正解: " + answerBlock(displayAnswer(q), isLong(q)) + "</p>" +
+        (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") + "</div>";
+    }
+    const plain = q.choices || isLong(q) || q.match === "code";
     ctx.app.innerHTML = '<div class="answer-mode"><p class="note">' + esc(s.e.name) + " ・ " + esc(modeTitle(s)) + "</p>" +
       '<nav class="essay-tabs">' + s.qs.map(function (_, k) {
         return '<button class="btn' + (k === i ? " primary" : "") + (s.answers[k].trim() ? " done" : "") + '" data-go="' + k + '">' + (k + 1) + "</button>";
       }).join("") + "</nav>" +
       '<section class="qpane"><div class="qhead"><span class="qno">問' + (i + 1) + "</span>" +
-      (q.category ? '<span class="tag">' + esc(q.category) + "</span>" : "") + (q.type && !practice ? "<span>" + esc(q.type) + "</span>" : "") + "</div>" +
-      '<div class="qtext math">' + nl2br(q.text) + "</div>" + figuresHtml(q) +
-      '<label class="answer-label">答え' + (q.unit ? "（単位: " + esc(q.unit) + "）" : "") +
-      '<input type="text" id="ansInput" class="essay-input" autocomplete="off" spellcheck="false" value="' + esc(s.answers[i]) + '"' + (checked ? " disabled" : "") + ' placeholder="最終的な答えを入力"></label>' +
-      (checked ? "" : rewriteHtml(s, i) + (useKeyboard(s) ? keyboardHtml(s) : "")) +
-      (checked ? '<div class="feedback ' + (ok ? "ok" : "ng") + '"><b>' + (ok ? "○ 正解" : "× 不正解") + '</b><p class="math">正解: ' + esc(displayAnswer(q)) + "</p>" +
-        (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") + "</div>" : "") +
+      (q.category ? '<span class="tag">' + esc(q.category) + "</span>" : "") + (q.format ? '<span class="tag fmt">' + esc(q.format) + "</span>" : "") +
+      (q.type && !practice ? "<span>" + esc(q.type) + "</span>" : "") + "</div>" +
+      '<div class="qtext math">' + nl2br(q.text) + "</div>" + codeHtml(q) + figuresHtml(q) +
+      answerFieldHtml(s, i, q, checked) +
+      (checked || plain ? "" : rewriteHtml(s, i) + (useKeyboard(s) ? keyboardHtml(s) : "")) +
+      fb +
       '<div class="qnav"><button class="btn" id="prevBtn"' + (i === 0 ? " disabled" : "") + ">‹ 前へ</button>" +
-      (practice && !checked ? '<button class="btn" id="checkBtn">答え合わせ</button>' : "") +
+      (practice && !checked ? '<button class="btn" id="checkBtn">' + (ai ? "模範解答を見て自己採点" : "答え合わせ") + "</button>" : "") +
       (i < s.qs.length - 1 ? '<button class="btn primary" id="nextBtn">次へ ›</button>' : '<button class="btn primary" id="endBtn">終了して採点</button>') +
       "</div></section></div>";
 
     const inp = document.getElementById("ansInput");
     function changed() { s.answers[i] = inp.value; inp.dispatchEvent(new Event("input")); }
     inp.oninput = function () { s.answers[i] = inp.value; };
-    bindKeyboard(inp, changed);
-    bindRewrite(s, i, inp);
+    if (!plain) { bindKeyboard(inp, changed); bindRewrite(s, i, inp); }
     inp.onkeydown = function (ev) {
+      if (inp.tagName === "TEXTAREA") {
+        if (ev.key === "Tab" && !ev.isComposing) { // Tab で字下げ（4 文字の空白）
+          ev.preventDefault();
+          const a = inp.selectionStart, z = inp.selectionEnd, v = inp.value;
+          inp.value = v.slice(0, a) + "    " + v.slice(z);
+          inp.setSelectionRange(a + 4, a + 4);
+          s.answers[i] = inp.value;
+        }
+        return;
+      }
       if (ev.key !== "Enter" || ev.isComposing) return;
       const cb = document.getElementById("checkBtn");
       (cb || document.getElementById("nextBtn") || document.getElementById("endBtn")).click();
     };
-    if (!checked) inp.focus();
+    ctx.app.querySelectorAll("[data-choice]").forEach(function (b) {
+      b.onclick = function () { s.answers[i] = b.dataset.choice; renderQuestion(); };
+    });
+    ctx.app.querySelectorAll("[data-self]").forEach(function (b) {
+      b.onclick = function () { s.manual[i] = b.dataset.self === "1"; renderQuestion(); };
+    });
+    if (!checked && !q.choices) inp.focus();
     ctx.app.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function () { go(Number(b.dataset.go)); }; });
     document.getElementById("prevBtn").onclick = function () { go(i - 1); };
     const nb = document.getElementById("nextBtn"); if (nb) nb.onclick = function () { go(i + 1); };
@@ -764,32 +882,80 @@
     if (confirm("終了して採点しますか？" + (empty ? "\n（未解答が " + empty + " 問あります）" : ""))) finish(false);
   }
 
+  // ---------- プログラムを書く問題を Claude にまとめて採点してもらう（無料：コピペ） ----------
+  function aiPending(s) { return s.qs.map(function (q, k) { return k; }).filter(function (k) { return s.qs[k].match === "ai"; }); }
+  function buildCodePrompt(s) {
+    const ks = aiPending(s).filter(function (k) { return s.answers[k].trim(); });
+    return [
+      "あなたは大学の C 言語（プログラミング演習）の採点者です。次の各問について、受験者のプログラムが課題の条件どおりに動くかを判定してください。",
+      "- 環境は Visual Studio の C。scanf_s / scanf のどちらを使ってもよい。",
+      "- 表示する文の言い回しや空白の違いは、課題で指定されていない限り問わない。",
+      "- コンパイルエラーになる誤り、課題と違う動作、無限ループなどは不正解。模範解答と書き方が違っても、動作が正しければ正解。",
+      "- 返事は次の形の JSON だけにしてください（説明文は不要）。",
+      '{"results":[{"no":問番号,"correct":true または false,"reason":"短い理由"}]}',
+      ""
+    ].concat(ks.map(function (k) {
+      const q = s.qs[k];
+      return "## 問" + (k + 1) + "\n### 課題\n" + q.text + "\n### 模範解答（参考）\n```c\n" + displayAnswer(q) + "\n```\n### 受験者のプログラム\n```c\n" + s.answers[k] + "\n```\n";
+    })).join("\n");
+  }
+  function applyCodeReply(s, text) {
+    const a = text.indexOf("{"), z = text.lastIndexOf("}");
+    if (a < 0 || z <= a) return 0;
+    let obj;
+    try { obj = JSON.parse(text.slice(a, z + 1)); } catch (e) { return 0; }
+    let n = 0;
+    (obj.results || []).forEach(function (r) {
+      const k = Number(r.no) - 1;
+      if (s.qs[k] && s.qs[k].match === "ai" && typeof r.correct === "boolean") { s.manual[k] = r.correct; s.reasons[k] = String(r.reason || ""); n++; }
+    });
+    return n;
+  }
+
   function finish(timeUp) {
     const s = session;
     s.finished = true;
     if (timerId) clearInterval(timerId); timerId = null;
     window.onbeforeunload = null;
-    const elapsed = Math.min((Date.now() - s.start) / 1000, s.limit || Infinity);
+    s.elapsed = Math.min((Date.now() - s.start) / 1000, s.limit || Infinity);
+    s.timeUp = timeUp;
+    s.histIdx = null;
+    renderResult(s);
+  }
+
+  function renderResult(s) {
+    const elapsed = s.elapsed, timeUp = s.timeUp;
     const isTest = s.opts.kind === "test";
     // 配点: points があればその比で、なければ均等。合計 100 点に換算
     const w = s.qs.map(function (q) { return q.points || 1; });
     const wsum = w.reduce(function (a, b) { return a + b; }, 0);
     const results = s.qs.map(function (q, k) {
-      const ok = judge(q, s.answers[k]);
-      return { q: q, src: s.picked[k], ans: s.answers[k].trim(), ok: ok, pts: 100 * w[k] / wsum };
+      const ok = judgeAt(s, k);
+      const pending = q.match === "ai" && s.manual[k] === null && !!s.answers[k].trim();
+      return { q: q, src: s.picked[k], ans: s.answers[k].trim(), ok: ok, pending: pending, pts: 100 * w[k] / wsum };
     });
     const correct = results.filter(function (r) { return r.ok; }).length;
     const score = Math.round(results.reduce(function (a, r) { return a + (r.ok ? r.pts : 0); }, 0));
     const pass = isTest && s.data.passingRate != null ? score >= s.data.passingRate : null;
-    try {
+    try { // 記録（あとから採点し直したら同じ記録を更新）
       const h = loadHist();
       const key = historyKey(s.g, s.e, isTest ? "test" : "type:" + s.opts.type);
-      (h[key] = h[key] || []).push({ date: new Date().toISOString(), correct: correct, total: results.length, rate: score });
+      const rec = { date: new Date().toISOString(), correct: correct, total: results.length, rate: score };
+      h[key] = h[key] || [];
+      if (s.histIdx === null) { h[key].push(rec); s.histIdx = h[key].length - 1; } else h[key][s.histIdx] = rec;
       localStorage.setItem("shiken-history-v1", JSON.stringify(h));
     } catch (err) { /* 無視 */ }
 
     ctx.topbarRight.innerHTML = "";
     const wrong = results.filter(function (r) { return !r.ok; });
+    const nPending = results.filter(function (r) { return r.pending; }).length;
+    const hasAi = results.some(function (r) { return r.q.match === "ai" && r.ans; });
+    const aiPanel = hasAi ? '<div class="ai-grade"><h2>プログラムを書く問題の採点' + (nPending ? "（未採点 " + nPending + " 問）" : "") + "</h2>" +
+      '<p class="note">各問の「○ 正しく動く／× 動かない」で自己採点するか、下の手順で Claude にまとめて採点してもらえます（無料）。</p>' +
+      '<ol class="note"><li><button class="btn" id="copyPrompt">採点用の文をコピー</button> を押し、Claude（claude.ai やアプリ）に貼り付けて送る。</li>' +
+      '<li>Claude の返事（JSON）をそのまま下に貼り付けて「採点に反映」を押す。</li></ol>' +
+      '<textarea id="aiReply" class="essay-input code-input" rows="4" placeholder="{&quot;results&quot;:[...]} を貼り付け"></textarea>' +
+      '<div class="actions"><button class="btn primary" id="applyReply">採点に反映</button><span class="note" id="aiMsg"></span></div></div>' : "";
     ctx.app.innerHTML = '<section class="result">' +
       (timeUp ? '<p class="timeup">制限時間になったため、自動で採点しました。</p>' : "") +
       "<h1>" + esc(s.e.name) + " ・ " + esc(modeTitle(s)) + " の結果</h1>" +
@@ -798,15 +964,39 @@
       (pass === null ? "" : '<p class="verdict ' + (pass ? "ok" : "ng") + '">' + (pass ? "合格ライン到達" : "合格ライン未達") + "（" + s.data.passingRate + " 点）</p>") + "</div></div>" +
       '<div class="actions">' + (wrong.length ? '<button class="btn primary" id="retryWrong">間違えた問題の類題を解く</button>' : "") +
       '<button class="btn' + (wrong.length ? "" : " primary") + '" id="again">' + (isTest ? "新しいテストを受ける" : "同じ種類をもう一度") + "</button>" +
-      '<button class="btn" id="backSubj">' + esc(s.e.name) + " に戻る</button></div>" +
+      '<button class="btn" id="backSubj">' + esc(s.e.name) + " に戻る</button></div>" + aiPanel +
       '<div class="answers">' + results.map(function (r, k) {
-        return '<details class="ans ' + (r.ok ? "ok" : "ng") + '"' + (r.ok ? "" : " open") + '><summary><span class="mark">' + (r.ok ? "○" : "×") + "</span> 問" + (k + 1) +
-          (r.q.type || r.q.category ? "　" + esc(r.q.type || r.q.category) : "") + (isTest ? "　" + (r.ok ? fmtPts(r.pts) : 0) + " / " + fmtPts(r.pts) + " 点" : "") + "</summary>" +
-          '<div class="qtext math">' + nl2br(r.q.text) + "</div>" + figuresHtml(r.q) +
-          "<p>あなたの答え: " + (r.ans ? "<code>" + esc(r.ans) + "</code>" : "未解答") + "</p>" +
-          (r.ans && useKeyboard(s) ? '<div class="rewrite-out small" data-rend="' + k + '"></div>' : "") + '<p class="math">正解: ' + esc(displayAnswer(r.q)) + "</p>" +
+        const long = isLong(r.q), ai = r.q.match === "ai";
+        const mark = r.pending ? "？" : r.ok ? "○" : "×";
+        const mine = !r.ans ? "未解答" : r.q.choices ? esc(r.ans) + "（" + esc(r.q.choices[CH_LABELS.indexOf(r.ans)] || "") + "）" : long ? answerBlock(r.ans, true) : "<code>" + esc(r.ans) + "</code>";
+        return '<details class="ans ' + (r.pending ? "pending" : r.ok ? "ok" : "ng") + '"' + (r.ok ? "" : " open") + '><summary><span class="mark">' + mark + "</span> 問" + (k + 1) +
+          (r.q.type || r.q.category ? "　" + esc(r.q.type || r.q.category) : "") + (r.q.format ? "　［" + esc(r.q.format) + "］" : "") +
+          (isTest ? "　" + (r.ok ? fmtPts(r.pts) : 0) + " / " + fmtPts(r.pts) + " 点" : "") + (r.pending ? "　未採点" : "") + "</summary>" +
+          '<div class="qtext math">' + nl2br(r.q.text) + "</div>" + codeHtml(r.q) + figuresHtml(r.q) +
+          "<div>あなたの答え: " + mine + "</div>" +
+          (r.ans && useKeyboard(s) && !long && !r.q.choices ? '<div class="rewrite-out small" data-rend="' + k + '"></div>' : "") +
+          "<div>" + (ai ? "模範解答（例）" : "正解") + ": " + answerBlock(displayAnswer(r.q), long) + "</div>" +
+          (ai && s.reasons[k] ? '<p class="note">Claude の判定理由: ' + esc(s.reasons[k]) + "</p>" : "") +
+          (ai && r.ans ? '<div class="actions"><button class="btn' + (s.manual[k] === true ? " primary" : "") + '" data-rself="' + k + '" data-v="1">○ 正しく動く</button><button class="btn' + (s.manual[k] === false ? " primary" : "") + '" data-rself="' + k + '" data-v="0">× 動かない・違う</button></div>' : "") +
           (r.q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(r.q.explanation) + "</p></div>" : "") + "</details>";
       }).join("") + "</div></section>";
+    ctx.app.querySelectorAll("[data-rself]").forEach(function (b) {
+      b.onclick = function () { s.manual[Number(b.dataset.rself)] = b.dataset.v === "1"; const y = window.scrollY; renderResult(s); window.scrollTo(0, y); };
+    });
+    const cp = document.getElementById("copyPrompt");
+    if (cp) cp.onclick = function () {
+      const text = buildCodePrompt(s), msg = document.getElementById("aiMsg");
+      if (!text.includes("## 問")) { msg.textContent = "採点するプログラムがありません。"; return; }
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { msg.textContent = "コピーしました。Claude に貼り付けて送ってください。"; },
+        function () { document.getElementById("aiReply").value = text; msg.textContent = "コピーできなかったので、下の欄に表示しました。全部選んでコピーしてください。"; });
+    };
+    const ap = document.getElementById("applyReply");
+    if (ap) ap.onclick = function () {
+      const n = applyCodeReply(s, document.getElementById("aiReply").value);
+      if (!n) { document.getElementById("aiMsg").textContent = "JSON を読み取れませんでした。Claude の返事をそのまま貼り付けてください。"; return; }
+      renderResult(s);
+      document.getElementById("aiMsg").textContent = n + " 問の採点を反映しました。";
+    };
     document.getElementById("again").onclick = function () {
       if (isTest) start(s.g, s.e, s.data, s.opts, pickTest(s.data, s.qs.length));
       else start(s.g, s.e, s.data, s.opts, pickPractice(s.picked.filter(function (q, k, a) { return a.indexOf(q) === k; }), s.qs.length));

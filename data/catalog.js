@@ -134,7 +134,7 @@ window.EXAM_CATALOG = [
     kind: "subject",
     exams: [
       { id: "algorithm", name: "アルゴリズム", description: "探索・整列・計算量・データ構造" },
-      { id: "c", name: "C言語", description: "C 言語のプログラムの実行結果・文法" },
+      { id: "c", name: "C言語", description: "printf・入力・演算・条件分岐・繰り返し・配列・文字列（出力予測・穴埋め・意味選択・コード記述）", file: "data/info/c.js" },
       { id: "python", name: "Python", description: "Python のプログラムの実行結果・文法" },
       { id: "java", name: "Java", description: "Java のプログラムの実行結果・文法" },
       { id: "html", name: "HTML", description: "HTML のタグ・要素・属性" }

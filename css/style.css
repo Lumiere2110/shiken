@@ -324,6 +324,22 @@ b.ng { color: var(--ng); }
 .cat-h { font-size: 1rem; margin: 16px 0 6px; }
 .subject-test { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin: 12px 0 20px; background: var(--primary-weak); }
 .subject-test h2 { margin-top: 0; }
+/* プログラムの問題（C言語など） */
+pre.code { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; overflow-x: auto; font-family: ui-monospace, Consolas, "BIZ UDGothic", monospace; font-size: .92rem; line-height: 1.55; tab-size: 4; white-space: pre; margin: 10px 0; }
+pre.code .blank { display: inline-block; min-width: 3.2em; padding: 0 6px; border: 2px solid var(--primary); border-radius: 4px; background: var(--primary-weak); color: var(--primary); font-weight: 700; text-align: center; }
+pre.answer-pre { margin: 6px 0; }
+.code-input { font-family: ui-monospace, Consolas, "BIZ UDGothic", monospace; tab-size: 4; }
+textarea.code-input { white-space: pre; overflow-x: auto; }
+.choice-list { display: grid; gap: 8px; margin: 12px 0; }
+.choice-btn { text-align: left; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
+.choice-btn b { display: inline-block; min-width: 1.4em; color: var(--primary); }
+.choice-btn:hover:not([disabled]) { border-color: var(--primary); }
+.choice-btn.chosen { border-color: var(--primary); background: var(--primary-weak); }
+.tag.fmt { background: var(--flag-weak); color: var(--text); }
+.ans.pending .mark { color: var(--flag); }
+.ai-grade { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin: 16px 0; }
+.ai-grade h2 { margin-top: 0; font-size: 1.05rem; }
+.subject-test.custom select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
 /* answer (解答入力) */
 .answer-label { display: block; margin: 16px 0 8px; font-weight: 600; }
 .answer-label input { display: block; margin-top: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 1.05rem; }
