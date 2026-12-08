@@ -58,8 +58,13 @@
   }
 
   // ---------- 表記の正規化 ----------
+  // 上付き文字（x²・10⁻³・e⁽ⁿ⁾）は NFKC で普通の数字になってしまうので、先に累乗 ^(…) へ直す
+  const SUP = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+    "⁺": "+", "⁻": "-", "⁽": "(", "⁾": ")", "ⁿ": "n", "ⁱ": "i", "ˣ": "x" };
   function normalize(s) {
-    return String(s || "").normalize("NFKC")
+    return String(s || "")
+      .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿⁱˣ]+/g, function (m) { return "^(" + m.replace(/./g, function (c) { return SUP[c]; }) + ")"; })
+      .normalize("NFKC")
       .replace(/[\s　]+/g, "")
       .replace(/[−–—ー‐]/g, "-")
       .replace(/[×·⋅∙]/g, "*")
@@ -264,7 +269,7 @@
       if (!tok) throw new Error("eof");
       if (tok.k === "num") return { s: String(tok.v) };
       if (tok.k === "const") return { s: tok.n === "pi" ? "\\pi" : tok.n };
-      if (tok.k === "var") return { s: tok.v };
+      if (tok.k === "var") return { s: { "ε": "\\varepsilon_0", "λ": "\\lambda", "σ": "\\sigma", "ρ": "\\rho" }[tok.v] || tok.v };
       if (tok.k === "(") {
         // 入力途中の空の括弧（雛形の空欄）は □ で表示
         if (!peek() || peek().k === ")") { if (peek()) p++; return { s: "\\left(\\square\\right)", inner: "\\square" }; }
