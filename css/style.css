@@ -441,7 +441,9 @@ html.in-exam { font-size: calc(16px * var(--exam-zoom, 1)); }
 .save-bar .btn { margin-left: 10px; }
 .save-bar .note { margin: 6px 0 0; }
 .ans .savebtn { margin: 6px 0; }
-.ans .savebtn.on { background: var(--flag-weak); color: var(--flag); border-color: var(--flag); font-weight: 700; }
+.savebtn.on { background: var(--flag-weak); color: var(--flag); border-color: var(--flag); font-weight: 700; }
 @media (max-width: 600px) {
   .save-bar .btn { margin: 8px 0 0; display: block; width: 100%; }
 }
+.result h2 .tag, .result h2 .savebtn { margin: 0 6px; vertical-align: middle; }
+.saved-list .sv-text .tag + .tag { margin-left: 0; }

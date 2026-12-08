@@ -144,17 +144,25 @@
     } catch (e) { /* 保存できない環境では無視 */ }
   }
   function savedIndex(list, ref) {
-    return list.findIndex(function (x) { return x.y === ref.y && x.i === ref.i; });
+    return list.findIndex(function (x) { return x.y === ref.y && x.i === ref.i && (x.h || "") === (ref.h || ""); });
   }
   function setSaved(ekey, refs, on) {
     const list = loadSaved(ekey);
     refs.forEach(function (ref) {
       const p = savedIndex(list, ref);
-      if (on && p < 0) list.push({ y: ref.y, i: ref.i });
+      if (on && p < 0) {
+        const it = { y: ref.y, i: ref.i };
+        if (ref.t) it.t = ref.t;          // "essay"（記述式の大問）
+        if (ref.h) it.h = ref.h;          // 数学・物理などの問題を区別する印
+        if (ref.snap) it.snap = ref.snap; // 数値を変えて出す問題は、解いたときの問題をそのまま保存
+        list.push(it);
+      }
       if (!on && p >= 0) list.splice(p, 1);
     });
     storeSaved(ekey, list);
   }
+  // 記述式（essay.js）・数学や物理（answer.js）からも使う
+  window.ShikenSaved = { load: loadSaved, set: setSaved, index: savedIndex };
 
   // ---------- 画面: 選択（ジャンル → 試験 → 年度） ----------
   function breadcrumb(parts) {
@@ -254,15 +262,16 @@
     const box = document.createElement("details");
     box.className = "saved-box";
     box.innerHTML = '<summary><span class="saved-star">★</span> 記録した問題 <b>' + list.length + " 問</b><small>（選んで受ける）</small></summary>" +
-      '<p class="note">結果画面で記録した問題です。受けたい問題にチェックを入れてください。</p>' +
+      '<p class="note">結果画面で記録した問題です。受けたい問題にチェックを入れてください。' +
+      (list.some(function (r) { return r.t === "essay"; }) && list.some(function (r) { return r.t !== "essay"; }) ? "記述式（午後）と選択式（午前）は別々に受けます。" : "") + "</p>" +
       '<div class="saved-tools"><button class="linkbtn" type="button" id="svAll">すべて選択</button>' +
       '<button class="linkbtn" type="button" id="svNone">選択を解除</button></div>' +
       '<ul class="saved-list">' + list.map(function (r, k) {
         const y = findYear(e, r.y);
         return '<li><label><input type="checkbox" class="svsel" value="' + k + '" checked>' +
-          '<span class="sv-year">' + esc(y.label) + "</span><b>問" + (r.i + 1) + '</b><span class="sv-text" data-k="' + k + '">読み込み中…</span></label></li>';
+          '<span class="sv-year">' + esc(y.label) + "</span><b>問" + (r.t === "essay" ? r.i : r.i + 1) + '</b><span class="sv-text" data-k="' + k + '">読み込み中…</span></label></li>';
       }).join("") + "</ul>" +
-      '<fieldset class="opts"><legend>受験モード</legend>' +
+      '<fieldset class="opts"' + (list.some(function (r) { return r.t !== "essay"; }) ? "" : " hidden") + '><legend>受験モード</legend>' +
       '<label><input type="radio" name="svmode" value="exam" checked> 本番モード <small>（最後にまとめて採点）</small></label>' +
       '<label><input type="radio" name="svmode" value="practice"> 練習モード <small>（1問ごとに正誤と解説を表示）</small></label>' +
       '<label><input type="checkbox" id="svShuffleQ"> 問題の順番をシャッフル</label>' +
@@ -284,13 +293,20 @@
     }, Promise.resolve()).then(function () {
       if (!box.isConnected) return;
       list.forEach(function (r, k) {
-        const d = datas[r.y], q = d && d.questions && d.questions[r.i];
+        const q = savedQ(r);
         const el = box.querySelector('.sv-text[data-k="' + k + '"]');
+        if (q && r.t === "essay") { el.innerHTML = '<span class="tag">記述式</span><span class="tag">' + esc(q.field) + "</span>" + esc(q.theme); return; }
         el.innerHTML = q ? (q.category ? '<span class="tag">' + esc(q.category) + "</span>" : "") + esc(q.text.split("\n")[0].slice(0, 50)) : "（問題が見つかりません）";
       });
       count();
     });
 
+    function savedQ(r) {
+      const d = datas[r.y];
+      if (!d || !d.questions) return null;
+      if (r.t === "essay") return d.format === "essay" ? d.questions.find(function (q) { return q.no === r.i; }) || null : null;
+      return d.format === "essay" ? null : d.questions[r.i] || null;
+    }
     function chosen() {
       return Array.from(box.querySelectorAll(".svsel:checked")).map(function (c) { return list[Number(c.value)]; });
     }
@@ -312,11 +328,30 @@
       if (nb) nb.open = true;
     };
     box.querySelector("#svStart").onclick = function () {
-      const refs = chosen().filter(function (r) { const d = datas[r.y]; return d && d.questions && d.questions[r.i]; });
+      const refs = chosen().filter(savedQ);
       if (!refs.length) return;
+      const essays = refs.filter(function (r) { return r.t === "essay"; });
+      if (essays.length && essays.length < refs.length) {
+        alert("記述式（午後）と選択式（午前）は一緒に受けられません。どちらか一方だけを選んでください。");
+        return;
+      }
+      if (essays.length) {
+        // 記述式: 年度が違っても問番号が重ならないよう 1, 2, … と振り直す
+        const first = datas[essays[0].y];
+        window.EssayMode.startSaved(essayCtx(), g, e, {
+          format: "essay",
+          title: e.name + " 記録した問題（記述式）",
+          passingRate: first.passingRate,
+          source: first.source,
+          questions: essays.map(function (r, k) {
+            return Object.assign({}, savedQ(r), { no: k + 1, src: { y: r.y, i: r.i, t: "essay", label: findYear(e, r.y).label } });
+          })
+        });
+        return;
+      }
       const data = {
         title: e.name + " 記録した問題",
-        questions: refs.map(function (r) { return datas[r.y].questions[r.i]; }),
+        questions: refs.map(savedQ),
         src: refs.map(function (r) { return { y: r.y, i: r.i, label: findYear(e, r.y).label }; }),
         timeLimit: null, passingRate: null
       };

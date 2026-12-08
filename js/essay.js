@@ -294,6 +294,13 @@
     };
   }
 
+  // 年度選択の画面の「記録した問題」から記述式の大問を受ける（制限時間なし）
+  function startSaved(c, g, e, data) {
+    ctx = c;
+    start(g, e, { id: "saved", label: "記録した問題" }, data, data.questions.map(function (q) { return q.no; }), true);
+  }
+  function srcTag(q) { return q.src ? '<span class="tag">' + esc(q.src.label) + " 問" + q.src.i + "</span>" : ""; }
+
   function start(g, e, y, data, nos, noTimer) {
     session = {
       g: g, e: e, y: y, data: data,
@@ -362,7 +369,7 @@
         const done = x.parts.filter(function (p) { return (s.answers[x.no][p.id] || "").trim(); }).length;
         return '<button class="btn' + (i === s.cur ? " primary" : "") + '" data-tab="' + i + '">問' + x.no + " <small>" + done + "/" + x.parts.length + "</small></button>";
       }).join("") + "</nav>" +
-      '<section class="qpane"><div class="qhead"><span class="qno">問' + q.no + '</span><span class="tag">' + esc(q.field) + "</span><span>" + esc(q.theme) + "</span></div>" +
+      '<section class="qpane"><div class="qhead"><span class="qno">問' + q.no + "</span>" + srcTag(q) + '<span class="tag">' + esc(q.field) + "</span><span>" + esc(q.theme) + "</span></div>" +
       bodyHtml(q) +
       '<h2>設問と解答欄</h2>' +
       q.parts.map(function (p) {
@@ -492,7 +499,7 @@
     s.qs.forEach(function (q) { s.results[q.no].forEach(function (r) { total += r.score; max += r.part.points; }); });
     const rate = max ? Math.round(total / max * 100) : 0;
     const pass = rate >= data.passingRate;
-    try {
+    if (!data.questions.some(function (q) { return q.src; })) try {
       const h = JSON.parse(localStorage.getItem("shiken-history-v1") || "{}");
       const key = s.g.id + "/" + s.e.id + "/" + s.y.id;
       (h[key] = h[key] || []).push({ date: new Date().toISOString(), correct: total, total: max, rate: rate });
@@ -505,10 +512,13 @@
       '<div class="score"><div class="big-rate ' + (pass ? "ok" : "ng") + '">' + rate + "<small>%</small></div>" +
       "<div><p>" + total + " / " + max + " 点</p><p>所要時間 " + fmtTime(s.elapsed) + '</p><p class="verdict ' + (pass ? "ok" : "ng") + '">' + (pass ? "合格ライン到達" : "合格ライン未達") + "（" + data.passingRate + "%）</p></div></div>" +
       '<p class="note">' + esc(methodNote(s)) + "</p>" +
+      '<div class="save-bar"><span class="saved-star">★</span> <span id="saveSum"></span>' +
+      '<p class="note">各問の「☆ 記録する」で記録すると、「' + esc(s.e.name) + "」を選んだ後の年度選択の画面（「★ 記録した問題」）から、選んで受けられます。</p></div>" +
       s.qs.map(function (q) {
         const rs = s.results[q.no];
         const got = rs.reduce(function (n, r) { return n + r.score; }, 0);
-        return '<h2>問' + q.no + " " + esc(q.field) + "：" + got + " / " + q.points + " 点</h2>" +
+        return '<h2>問' + q.no + " " + srcTag(q) + esc(q.field) + "：" + got + " / " + q.points + " 点" +
+          ' <button class="btn savebtn" type="button" data-save="' + q.no + '"></button></h2>' +
           '<div class="answers">' + rs.map(function (r) {
             const cls = r.verdict === "正解" ? "ok" : r.verdict === "部分点" ? "part" : "ng";
             const mark = r.verdict === "正解" ? "○" : r.verdict === "部分点" ? "△" : "×";
@@ -522,13 +532,40 @@
           (q.comment ? '<details class="ans"><summary>出題趣旨・採点講評（IPA）</summary><p>' + nl2br(q.intent || "") + "</p><p>" + nl2br(q.comment) + "</p></details>" : "");
       }).join("") +
       '<div class="actions">' + (s.method !== "rule" ? '<button class="btn" id="regrade">別の方法で採点し直す</button>' : "") +
-      '<a class="btn" href="#/' + s.g.id + "/" + s.e.id + '">年度選択に戻る</a></div></section>';
+      '<a class="btn" id="backYears" href="#/' + s.g.id + "/" + s.e.id + '">年度選択に戻る</a></div></section>';
+    // 大問ごとの「記録する」
+    const SV = window.ShikenSaved, ekey = s.g.id + "/" + s.e.id;
+    function refOf(q) { return q.src || { y: s.y.id, i: q.no, t: "essay" }; }
+    function qOf(no) { return s.qs.find(function (q) { return q.no === no; }); }
+    function drawSaved() {
+      const list = SV.load(ekey);
+      let n = 0;
+      ctx.app.querySelectorAll("[data-save]").forEach(function (b) {
+        const on = SV.index(list, refOf(qOf(Number(b.dataset.save)))) >= 0;
+        if (on) n++;
+        b.classList.toggle("on", on);
+        b.textContent = on ? "★ 記録済み（解除）" : "☆ 記録する";
+      });
+      document.getElementById("saveSum").textContent = "この結果から記録した問題: " + n + " 問（「" + s.e.name + "」全体で " + list.length + " 問）";
+    }
+    ctx.app.querySelectorAll("[data-save]").forEach(function (b) {
+      b.onclick = function () {
+        const ref = refOf(qOf(Number(b.dataset.save)));
+        SV.set(ekey, [ref], SV.index(SV.load(ekey), ref) < 0);
+        drawSaved();
+      };
+    });
+    drawSaved();
+    document.getElementById("backYears").onclick = function (ev) {
+      // 「記録した問題」を受けたときは URL が年度選択のままなので描き直す
+      if (location.hash === this.getAttribute("href")) { ev.preventDefault(); window.dispatchEvent(new HashChangeEvent("hashchange")); }
+    };
     const rg = document.getElementById("regrade");
     if (rg) rg.onclick = function () { s.results = null; s.timeUp = false; renderGrade(); };
     window.scrollTo(0, 0);
   }
 
-  function hash() { return session ? "#/" + [session.g.id, session.e.id, session.y.id].join("/") : "#/"; }
+  function hash() { return session ? "#/" + [session.g.id, session.e.id].concat(session.y.id === "saved" ? [] : [session.y.id]).join("/") : "#/"; }
 
-  window.EssayMode = { renderStart: renderStart, isActive: isActive, leave: leave, hash: hash };
+  window.EssayMode = { startSaved: startSaved, renderStart: renderStart, isActive: isActive, leave: leave, hash: hash };
 })();
