@@ -65,6 +65,9 @@
       .replace(/[×·⋅∙]/g, "*")
       .replace(/÷/g, "/")
       .replace(/π/g, "pi")
+      // 物理の記号: ε0（ε₀・\varepsilon_0）は 1 文字の ε、λ・σ・ρ も 1 文字の変数として扱う
+      .replace(/\\(?:var)?epsilon/g, "ε").replace(/\\lambda/g, "λ").replace(/\\sigma/g, "σ").replace(/\\rho/g, "ρ")
+      .replace(/ε(?:_\{0\}|_0|0)/g, "ε")
       .replace(/√/g, "sqrt")
       .replace(/\*\*/g, "^")
       .replace(/[。．]$/, "")
@@ -132,6 +135,7 @@
         if (m[2] && /^e[+-]?\d+$/.test(m[2]) === false) num = m[1];
         t.push({ k: "num", v: parseFloat(num) }); i += num.length; continue;
       }
+      if (/[ελσρ]/.test(c)) { t.push({ k: "var", v: c }); i++; continue; }
       if (/[a-zA-Z]/.test(c)) {
         const rest = s.slice(i);
         const f = FUNC_NAMES.find(function (n) { return rest.indexOf(n) === 0; });
@@ -298,8 +302,9 @@
     }).join("");
   }
 
-  function close(a, b, tol) {
-    const scale = Math.max(1, cx.abs(a), cx.abs(b));
+  function close(a, b, tol, rel) {
+    // rel（相対誤差）: 1e-8 のような小さい数値の答えでも許容誤差を割合で見る
+    const scale = rel ? Math.max(cx.abs(a), cx.abs(b), 1e-300) : Math.max(1, cx.abs(a), cx.abs(b));
     return cx.abs(cx.sub(a, b)) <= tol * scale;
   }
 
@@ -322,7 +327,7 @@
         const d = cx.sub(a, b);
         if (d0 === null) d0 = d;
         else if (cx.abs(cx.sub(d, d0)) > tol * Math.max(1, cx.abs(a), cx.abs(b))) return false;
-      } else if (!close(a, b, tol)) return false;
+      } else if (!close(a, b, tol, q.relative)) return false;
       ok++;
       if (!vars.length && !q.upToConstant) break; // 定数なら 1 回で十分
     }
@@ -854,7 +859,9 @@
   ];
   const KB_PHYS = [
     ["$\\times 10^{\\square}$", "*10^(|)"], ["$t$", "t"], ["$m$", "m"], ["$v$", "v"], ["$a$", "a"],
-    ["$g$", "g"], ["$k$", "k"], ["$q$", "q"], ["$r$", "r"], ["$R$", "R"]
+    ["$g$", "g"], ["$k$", "k"], ["$q$", "q"], ["$r$", "r"], ["$R$", "R"],
+    ["$Q$", "Q"], ["$\\varepsilon_0$", "ε0"], ["$\\lambda$", "λ"], ["$\\sigma$", "σ"], ["$\\rho$", "ρ"],
+    ["$d$", "d"], ["$S$", "S"], ["$V$", "V"], ["$z$", "z"], ["$b$", "b"]
   ];
   function useKeyboard(s) { return s.data.keyboard != null ? !!s.data.keyboard : s.g.id === "math" || s.g.id === "physics"; }
   function keyboardHtml(s) {

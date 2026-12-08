@@ -122,7 +122,7 @@ window.EXAM_CATALOG = [
     exams: [
       { id: "mechanics", name: "力学", description: "運動方程式・エネルギー・運動量・回転" },
       { id: "thermo", name: "熱力学", description: "状態方程式・熱力学第一・第二法則・エントロピー" },
-      { id: "em", name: "電磁気学", description: "電場・電位・磁場・電磁誘導・回路" },
+      { id: "em", name: "電磁気学", description: "静電場（クーロンの法則・電場・ガウスの法則・電位・静電容量）の練習問題", file: "data/physics/em.js" },
       { id: "elec", name: "電気・電子", description: "電気回路・交流・電子回路・半導体" }
     ]
   },
