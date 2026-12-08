@@ -102,7 +102,7 @@ h2 { font-size: 1.1rem; margin: 28px 0 10px; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .btn.danger { border-color: var(--ng); color: var(--ng); }
 .btn.big { padding: 12px 28px; font-size: 1.05rem; margin-top: 12px; }
-.btn.flag { padding: 4px 12px; font-size: .85rem; }
+.btn.flag { margin-left: auto; padding: 4px 12px; font-size: .85rem; }
 .btn.flag.on { background: var(--flag-weak); border-color: var(--flag); color: var(--flag); }
 
 /* start */
@@ -116,29 +116,113 @@ h2 { font-size: 1.1rem; margin: 28px 0 10px; }
 .opts small { color: var(--muted); }
 
 /* CBT */
-.cbt { display: grid; grid-template-columns: 1fr 240px; gap: 16px; align-items: start; }
+/* 受験中は画面全体を1枚のウィンドウにする:
+   上部に残り時間・終了、中央に問題枠と右側の選択肢パネル、その下に操作ボタン */
+body.in-cbt { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+body.in-cbt .topbar { position: static; flex: none; padding: 14px 24px; }
+body.in-cbt main { flex: 1; min-height: 0; width: 100%; max-width: 2000px; margin: 0 auto; padding: 20px clamp(16px, 2.5vw, 60px) 16px clamp(16px, 4vw, 90px); }
+body.in-cbt .timer { font-size: 1.2rem; padding: 8px 22px; border-radius: 14px; border: 2px solid var(--line); }
+body.in-cbt #finishBtn { padding: 8px 20px; font-size: 1.05rem; }
+.cbt {
+  display: grid; height: 100%;
+  grid-template-columns: minmax(0, 1fr) 12.5em;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "q pad" "acts next";
+  column-gap: clamp(16px, 2.5vw, 48px); row-gap: 14px;
+}
+.cbt .qpane { grid-area: q; overflow-y: auto; border-width: 2px; }
+.cbt .answer-pad { grid-area: pad; }
+.cbt .qactions { grid-area: acts; }
+.cbt .qa-next { grid-area: next; display: flex; justify-content: center; }
+.qa-next .btn { min-width: 110px; }
+.topbar-right small, .qactions small { color: var(--muted); font-size: .78rem; }
+.btn.danger-fill { background: var(--ng); border-color: var(--ng); color: #fff; }
+.btn.icon { padding: 2px 10px; font-size: 1.1rem; line-height: 1.4; }
+.tag.flagtag { background: var(--flag-weak); color: var(--flag); }
+.btn.markbtn { margin-left: auto; padding: 4px 12px; font-size: .9rem; }
+.btn.markbtn.on { background: var(--ok-weak); border-color: var(--ok); color: var(--ok); font-weight: 700; }
+
+/* 問題のすぐ下の操作ボタン（左: 問題一覧・電卓 / 右: 後で見直す・前へ・次へ） */
+.qactions { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qa-left, .qa-right { display: flex; gap: 10px; flex-wrap: wrap; }
+.qactions .btn { min-width: 96px; }
+.qactions .btn.flag { margin-left: 0; padding: 8px 16px; font-size: inherit; }
+
+/* モーダル（問題一覧・試験終了） */
+.modal-back { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 16px; }
+.modal {
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 18px 22px; width: min(640px, 100%); max-height: calc(100vh - 32px); overflow-y: auto;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .3);
+}
+.modal h3 { margin: 0 0 8px; font-size: 1.1rem; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.modal-head h3 { margin: 0; }
+.finish-modal { width: min(440px, 100%); }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+
+/* 電卓 */
+.calc {
+  position: fixed; right: 20px; bottom: 76px; z-index: 20; width: 260px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, .28); user-select: none;
+}
+.calc-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); cursor: move; touch-action: none; font-weight: 700; font-size: .9rem; }
+.calc-screen { margin: 10px 10px 0; padding: 6px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+.calc-expr { min-height: 1.2em; font-size: .8rem; color: var(--muted); }
+.calc-disp { font-size: 1.6rem; font-weight: 700; line-height: 1.3; overflow-x: auto; white-space: nowrap; }
+.calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px; }
+.ckey { font: inherit; font-size: 1rem; padding: 8px 0; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--text); cursor: pointer; }
+.ckey:hover { border-color: var(--primary); }
+.ckey.numkey { background: var(--bg); }
+.ckey.opkey { background: var(--primary-weak); color: var(--primary); font-weight: 700; }
+.ckey.eq { background: var(--primary); border-color: var(--primary); color: #fff; }
 .qpane, .panel, .review, .result { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 24px; }
 .qhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 14px; }
 .qno { font-size: 1.3rem; font-weight: 700; }
+body.in-cbt .qpane { padding: 24px 32px; }
+body.in-cbt .qno { font-size: 1.5rem; }
+body.in-cbt .qpane .qtext { font-size: 1.2rem; line-height: 1.85; }
+body.in-cbt .qtable { font-size: 1.05rem; }
+body.in-cbt .code { font-size: 1rem; }
 .qno small { font-size: .85rem; color: var(--muted); font-weight: 400; }
 .tag { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--primary-weak); color: var(--primary); }
 .tag.multi { background: var(--flag-weak); color: var(--flag); }
 .qtext { font-size: 1.05rem; margin-bottom: 14px; }
 .code { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-family: Consolas, "Courier New", monospace; font-size: .92rem; }
-.qimg { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 14px; }
-.choices { display: flex; flex-direction: column; gap: 8px; }
+.qtable-wrap { overflow-x: auto; margin-bottom: 14px; }
+.qtable { border-collapse: collapse; font-size: .95rem; }
+.qtable caption { text-align: left; font-weight: 700; padding: 0 0 4px; }
+.qtable th, .qtable td { border: 1px solid var(--line); padding: 5px 12px; text-align: left; }
+.qtable th { background: var(--bg); font-weight: 600; }
+.qtable .pk { text-decoration: underline; text-underline-offset: 3px; }
+.qtable .fk { text-decoration: underline dashed; text-underline-offset: 3px; }
+.qtable .pkfk { text-decoration: underline; text-underline-offset: 3px; border-bottom: 1px dashed currentColor; padding-bottom: 5px; }
+.qimg { display: block; background: #fff; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 14px; }
+/* 選択肢: 問題枠の中に文字、問題枠の右のパネルに解答ボタン */
+.choices { margin-top: 6px; }
+.choice-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ctext { display: flex; gap: 12px; align-items: flex-start; padding: 4px 8px; border-radius: 6px; font-size: 1.12rem; }
+.ctext .lbl { flex: none; font-weight: 700; min-width: 1.6em; }
+.ctext.chosen { background: var(--primary-weak); }
+.ctext.chosen .lbl { color: var(--primary); }
+.ctext.correct { background: var(--ok-weak); }
+.ctext.wrong { background: var(--ng-weak); }
+.answer-pad {
+  display: flex; flex-direction: column; align-items: stretch; gap: 12px; overflow-y: auto;
+  padding: 16px 18px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.pad-title { font-size: 1.25rem; font-weight: 700; line-height: 1.3; margin-bottom: 6px; }
+.pad-title small { display: block; font-size: .8rem; font-weight: 400; color: var(--muted); }
 .choice {
-  font: inherit; text-align: left; cursor: pointer; display: flex; gap: 12px; align-items: flex-start;
-  padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 1.3rem; font-weight: 700; cursor: pointer;
+  height: 56px; border-radius: 10px; display: grid; place-items: center;
+  border: 2px solid var(--line); background: var(--bg); color: var(--text);
 }
 .choice:hover:not(:disabled) { border-color: var(--primary); }
-.choice .lbl { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); font-weight: 700; }
-.choice.chosen { border-color: var(--primary); background: var(--primary-weak); }
-.choice.chosen .lbl { background: var(--primary); border-color: var(--primary); color: #fff; }
-.choice.correct { border-color: var(--ok); background: var(--ok-weak); }
-.choice.correct .lbl { background: var(--ok); border-color: var(--ok); color: #fff; }
-.choice.wrong { border-color: var(--ng); background: var(--ng-weak); }
-.choice.wrong .lbl { background: var(--ng); border-color: var(--ng); color: #fff; }
+.choice.chosen { border-color: var(--primary); background: var(--primary); color: #fff; }
+.choice.correct { border-color: var(--ok); background: var(--ok); color: #fff; }
+.choice.wrong { border-color: var(--ng); background: var(--ng); color: #fff; }
 .choice:disabled { cursor: default; }
 .feedback { margin-top: 14px; padding: 12px 14px; border-radius: 8px; }
 .feedback.ok { background: var(--ok-weak); }
@@ -157,6 +241,8 @@ h2 { font-size: 1.1rem; margin: 28px 0 10px; }
 }
 .cell.answered { background: var(--primary-weak); border-color: var(--primary); }
 .cell.flagged::after { content: "★"; position: absolute; top: -6px; right: -4px; font-size: .7rem; color: var(--flag); }
+.cell.marked::before { content: "✔"; position: absolute; bottom: -6px; left: -4px; font-size: .7rem; color: var(--ok); }
+.legend i.cell.marked::before { font-size: .6rem; }
 .cell.current { outline: 2px solid var(--primary); outline-offset: 1px; font-weight: 700; }
 .legend { list-style: none; padding: 0; margin: 12px 0 0; font-size: .8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .legend li { display: flex; align-items: center; gap: 4px; }
@@ -183,6 +269,12 @@ b.ng { color: var(--ng); }
 .filter { font-size: .85rem; font-weight: 400; margin-left: 10px; cursor: pointer; }
 .answers { display: flex; flex-direction: column; gap: 8px; }
 .answers.only-wrong .ans.ok { display: none; }
+.answers.only-marked .ans:not(.marked) { display: none; }
+.ans.marked { border-color: var(--ok); border-width: 2px; }
+.markbadge { display: inline-block; font-size: .78rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--ok-weak); color: var(--ok); border: 1px solid var(--ok); }
+.marked-sum { margin: 14px 0 0; }
+.start-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.linkbtn { font: inherit; background: none; border: 0; padding: 0; color: var(--primary); text-decoration: underline; cursor: pointer; }
 .ans { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
 .ans summary { cursor: pointer; }
 .ans .mark { font-weight: 800; }
@@ -198,45 +290,158 @@ b.ng { color: var(--ng); }
 .expl { background: var(--bg); border-radius: 8px; padding: 8px 12px; }
 .expl p { margin: 4px 0 0; }
 
+/* essay (記述式) */
+.ai-status { padding: 8px 12px; border-radius: 8px; background: var(--bg); }
+.ai-status.ok { background: var(--ok-weak); }
+.ai-status.ng { background: var(--flag-weak); }
+.essay-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.essay h3 { font-size: 1rem; margin: 18px 0 6px; }
+.essay-text { line-height: 1.9; }
+.essay .ul { text-decoration: underline; text-underline-offset: 3px; }
+.essay figure { margin: 14px 0; }
+.essay figcaption { font-size: .85rem; color: var(--muted); text-align: center; }
+.essay-part { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.ep-head { display: flex; justify-content: space-between; }
+.ep-head small { color: var(--muted); }
+.essay-choices { display: grid; gap: 6px; }
+.echoice { display: block; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.echoice input { margin-right: 6px; }
+.echoice.chosen { border-color: var(--primary); background: var(--primary-weak); }
+.essay-input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--text); resize: vertical; }
+.cc { text-align: right; font-size: .8rem; color: var(--muted); }
+.cc.over { color: var(--ng); font-weight: 700; }
+.ans.part .mark { color: var(--flag); }
+.note { font-size: .85rem; color: var(--muted); }
+.grade-card { border: 1px solid var(--line); border-radius: 10px; padding: 4px 16px 16px; margin: 16px 0; background: var(--surface); }
+.grade-card h2 small { font-size: .75rem; font-weight: 400; margin-left: 6px; }
+.grade-steps { padding-left: 1.4em; }
+.grade-steps li { margin: 4px 0; }
+.paste { display: block; width: 100%; box-sizing: border-box; font: inherit; font-size: .9rem; padding: 8px 10px; margin: 10px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); resize: vertical; }
+.keylabel { display: block; margin: 12px 0; }
+.keylabel select { display: block; width: 100%; max-width: 480px; font: inherit; padding: 8px 10px; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
+
+.group-h { font-size: 1.05rem; margin: 22px 0 10px; padding-left: 10px; border-left: 4px solid var(--primary); }
+.cat-h { font-size: 1rem; margin: 16px 0 6px; }
+.subject-test { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin: 12px 0 20px; background: var(--primary-weak); }
+.subject-test h2 { margin-top: 0; }
+/* プログラムの問題（C言語など） */
+pre.code { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; overflow-x: auto; font-family: ui-monospace, Consolas, "BIZ UDGothic", monospace; font-size: .92rem; line-height: 1.55; tab-size: 4; white-space: pre; margin: 10px 0; }
+pre.code .blank { display: inline-block; min-width: 3.2em; padding: 0 6px; border: 2px solid var(--primary); border-radius: 4px; background: var(--primary-weak); color: var(--primary); font-weight: 700; text-align: center; }
+pre.answer-pre { margin: 6px 0; }
+.code-input { font-family: ui-monospace, Consolas, "BIZ UDGothic", monospace; tab-size: 4; }
+textarea.code-input { white-space: pre; overflow-x: auto; }
+.choice-list { display: grid; gap: 8px; margin: 12px 0; }
+.choice-btn { text-align: left; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
+.choice-btn b { display: inline-block; min-width: 1.4em; color: var(--primary); }
+.choice-btn:hover:not([disabled]) { border-color: var(--primary); }
+.choice-btn.chosen { border-color: var(--primary); background: var(--primary-weak); }
+.tag.fmt { background: var(--flag-weak); color: var(--text); }
+.ans.pending .mark { color: var(--flag); }
+.ai-grade { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin: 16px 0; }
+.ai-grade h2 { margin-top: 0; font-size: 1.05rem; }
+.subject-test.custom select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+/* answer (解答入力) */
+.answer-label { display: block; margin: 16px 0 8px; font-weight: 600; }
+.answer-label input { display: block; margin-top: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 1.05rem; }
+.essay-tabs .btn.done:not(.primary) { background: var(--primary-weak); }
+.feedback { border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+.feedback.ok { background: var(--ok-weak); }
+.feedback.ng { background: var(--ng-weak); }
+.math .katex-display { overflow-x: auto; overflow-y: hidden; }
+
 @media (max-width: 760px) {
   .cbt { grid-template-columns: 1fr; }
   .panel { position: static; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
   .qpane, .panel, .review, .result, .start { padding: 16px; }
   .cats .bar { display: none; }
+  .topbar { flex-wrap: wrap; }
+  .topbar-right { flex-wrap: wrap; gap: 6px; }
+  .topbar-right .btn { padding: 6px 10px; }
+  /* スマホ幅では1列に並べ、ページ全体をスクロール */
+  body.in-cbt { height: auto; display: block; overflow: visible; }
+  body.in-cbt .topbar { position: sticky; padding: 10px 12px; }
+  body.in-cbt main { padding: 12px; }
+  body.in-cbt .timer { font-size: 1rem; padding: 4px 12px; }
+  .cbt { display: flex; flex-direction: column; gap: 12px; height: auto; }
+  .cbt .qpane { overflow: visible; }
+  body.in-cbt .qpane { padding: 16px; }
+  .qactions, .qa-left, .qa-right { gap: 6px; }
+  .qa-left, .qa-right { flex: 1 1 100%; }
+  .qactions .btn, .qa-next .btn { min-width: 0; flex: 1; padding: 8px 6px; }
+  .qactions .btn.flag { padding: 8px 6px; }
+  .answer-pad { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; }
+  .pad-title { margin: 0 6px 0 0; font-size: 1rem; }
+  .choice { width: 52px; height: 48px; }
+  .calc { right: 10px; }
 }
 
-/* 復習ノート */
-.note-link { color: var(--text); text-decoration: none; font-size: .9rem; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; white-space: nowrap; }
-.note-link:hover { border-color: var(--primary); }
-.note-link b { color: var(--primary); }
-body.in-exam .note-link { display: none; }
-.qhead-btns { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
-.btn.note { padding: 4px 12px; font-size: .85rem; }
-.btn.note.on { background: var(--primary-weak); border-color: var(--primary); color: var(--primary); }
-.btn.danger-outline { border-color: var(--ng); color: var(--ng); padding: 4px 12px; font-size: .85rem; }
-.tag.src { background: var(--bg); color: var(--muted); }
-p.src { color: var(--muted); font-size: .85rem; margin: 8px 0 0; }
-.notice { background: var(--primary-weak); padding: 8px 12px; border-radius: 8px; }
-.notebook { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 24px; }
-.notebook h1 small { font-size: .9rem; color: var(--muted); font-weight: 400; }
-.note-filters, .note-start { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 12px; }
-.note-start { padding: 12px 14px; background: var(--bg); border-radius: 8px; margin-bottom: 16px; }
-.note-filters select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--text); max-width: 100%; }
-.badges { display: inline-flex; gap: 4px; flex-wrap: wrap; margin-left: 8px; vertical-align: middle; }
-.badge { font-size: .7rem; padding: 1px 7px; border-radius: 999px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
-.badge.ng { color: var(--ng); border-color: var(--ng); background: var(--ng-weak); }
-.badge.ok { color: var(--ok); border-color: var(--ok); background: var(--ok-weak); }
-.memo { display: block; margin-top: 10px; font-size: .85rem; color: var(--muted); }
-.memo textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-.ans-tools { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
-.note-foot { text-align: right; margin-top: 16px; }
-.expl { margin-top: 10px; border-left: 3px solid var(--primary); }
-.expl.none { border-left-color: var(--line); color: var(--muted); }
-.expl-choices { list-style: none; padding: 0; margin: 6px 0 0; }
-.expl-choices li { padding: 2px 0; }
-.feedback + .expl { margin-top: 8px; }
-@media (max-width: 760px) {
-  .notebook { padding: 16px; }
-  .note-link { font-size: .8rem; padding: 3px 8px; }
+/* 数式キーボード（数学・物理学） */
+.rewrite { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 6px; }
+.rewrite-box { margin: 6px 0 10px; padding: 8px 12px 10px; border: 1px solid var(--primary); border-radius: 8px; background: var(--primary-weak); }
+.rewrite-box[hidden] { display: none; }
+.rewrite-label { font-size: .8rem; font-weight: 700; color: var(--primary); margin-bottom: 4px; }
+.rewrite-label .note { font-weight: 400; margin-left: 6px; }
+.rewrite-out { min-height: 1.6em; font-size: 1.2rem; overflow-x: auto; overflow-y: hidden; padding: 4px 0; word-break: break-word; }
+.rewrite-out .katex-display { margin: 4px 0; text-align: left; }
+.rewrite-out .katex-display > .katex { text-align: left; }
+.rewrite-out.small { font-size: 1rem; margin: -4px 0 8px; }
+.mathkb { margin: 8px 0 12px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.mathkb-blocks { display: flex; gap: 14px; flex-wrap: wrap; }
+.mathkb-keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; flex: 1 1 18em; align-content: start; }
+.mathkb-keys.num .mathkb-key { font-weight: 700; }
+.mathkb-ctl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.mathkb-key { min-height: 2.6em; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 1rem; cursor: pointer; overflow: hidden; }
+.mathkb-key:hover { border-color: var(--primary); background: var(--primary-weak); }
+.mathkb-key:active { transform: translateY(1px); }
+.mathkb-ctl .mathkb-key { font-size: .9rem; }
+
+/* メモ（受験中） */
+.memo-panel { position: fixed; right: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); height: min(50vh, 420px); display: flex; flex-direction: column; z-index: 50;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 28px rgba(0, 0, 0, .18); resize: both; overflow: hidden; min-width: 240px; min-height: 180px; }
+.memo-panel[hidden] { display: none; }
+.memo-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.memo-head .memo-note { flex: 1; font-size: .8rem; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.memo-head .btn { padding: 4px 10px; }
+.memo-area { flex: 1; width: 100%; box-sizing: border-box; border: 0; padding: 10px 12px; resize: none; background: transparent; color: var(--text); font: inherit; line-height: 1.6; outline: none; }
+@media (max-width: 600px) {
+  .memo-panel { right: 8px; left: 8px; bottom: 8px; width: auto; height: 36vh; resize: none; }
+  body.memo-open main { padding-bottom: calc(36vh + 16px); }
+  .mathkb-key { min-height: 38px; font-size: .9rem; }
+}
+
+/* 受験画面の大きさ。
+   文字・ボタン・余白は rem 基準なので、受験中だけルートの文字サイズを上げると全体が拡大される。
+   PC（横幅 761px 以上）は画面幅に合わせて大きくし、上部の A−／A＋（--exam-zoom）でさらに調整できる。 */
+html.in-exam { font-size: calc(16px * var(--exam-zoom, 1)); }
+@media (min-width: 761px) {
+  html.in-exam { font-size: calc(clamp(18px, 1.1vw + 6px, 30px) * var(--exam-zoom, 1)); }
+  html.in-exam body:not(.in-cbt) main { max-width: min(1800px, 96vw); }
+  html.in-exam .qimg { min-width: min(100%, 720px); height: auto; }
+}
+.zoom-ctl { display: inline-flex; align-items: center; gap: 4px; }
+.zoom-ctl .btn { padding: 4px 10px; font-size: 14px; }
+.zoom-val { min-width: 3.2em; text-align: center; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .zoom-val { display: none; } }
+
+/* ---------- 記録した問題（結果画面で記録 → 年度選択の画面で選んで受ける） ---------- */
+.saved-star { color: var(--flag); }
+.saved-box { background: var(--surface); border: 1px solid var(--flag); border-radius: var(--radius); padding: 10px 14px; margin: 0 0 16px; }
+.saved-box > summary { cursor: pointer; font-size: 1.02rem; padding: 4px 0; }
+.saved-box > summary small { color: var(--muted); margin-left: 6px; font-weight: normal; }
+.saved-box[open] > summary { margin-bottom: 6px; }
+.saved-tools { display: flex; gap: 14px; margin: 4px 0 6px; }
+.saved-list { list-style: none; margin: 0 0 10px; padding: 0; max-height: 22em; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.saved-list li + li { border-top: 1px solid var(--line); }
+.saved-list label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 10px; cursor: pointer; }
+.saved-list .sv-year { color: var(--muted); font-size: .85rem; }
+.saved-list .sv-text { flex: 1 1 100%; font-size: .9rem; padding-left: 26px; }
+.saved-list .sv-text .tag { margin-right: 6px; }
+.save-bar { background: var(--flag-weak); border-radius: var(--radius); padding: 10px 14px; margin: 12px 0; }
+.save-bar .btn { margin-left: 10px; }
+.save-bar .note { margin: 6px 0 0; }
+.ans .savebtn { margin: 6px 0; }
+.ans .savebtn.on { background: var(--flag-weak); color: var(--flag); border-color: var(--flag); font-weight: 700; }
+@media (max-width: 600px) {
+  .save-bar .btn { margin: 8px 0 0; display: block; width: 100%; }
 }

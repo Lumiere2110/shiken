@@ -5,9 +5,9 @@
 (function () {
   "use strict";
 
-  const LABELS = ["ア", "イ", "ウ", "エ", "オ", "カ", "キ", "ク"];
+  const LABELS = ["ア", "イ", "ウ", "エ", "オ", "カ", "キ", "ク", "ケ", "コ", "サ", "シ"];
   const HISTORY_KEY = "shiken-history-v1";
-  const NOTE_KEY = "shiken-notebook-v1";
+  const WRONG_KEY = "shiken-wrong-v1";
   const app = document.getElementById("app");
   const topbarRight = document.getElementById("topbarRight");
   const catalog = window.EXAM_CATALOG || [];
@@ -58,6 +58,32 @@
     const mm = String(m).padStart(2, "0"), ss = String(s).padStart(2, "0");
     return h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
   }
+  // 表: table = 行の配列（1行目は見出し）、tables = [{ caption, rows }]
+  // セル先頭の "_" は実線下線（主キー）、"~" は破線下線（外部キー）、"_~" は両方（主キーかつ外部キー）
+  function cellHtml(c, tag) {
+    c = String(c == null ? "" : c);
+    let inner;
+    if (c.slice(0, 2) === "_~") inner = '<span class="pkfk">' + esc(c.slice(2)) + "</span>";
+    else if (c[0] === "_") inner = '<span class="pk">' + esc(c.slice(1)) + "</span>";
+    else if (c[0] === "~") inner = '<span class="fk">' + esc(c.slice(1)) + "</span>";
+    else inner = nl2br(c);
+    return "<" + tag + ">" + inner + "</" + tag + ">";
+  }
+  function tableHtml(rows, caption) {
+    if (!rows || !rows.length) return "";
+    return '<div class="qtable-wrap"><table class="qtable">' + (caption ? "<caption>" + esc(caption) + "</caption>" : "") +
+      rows.map(function (r, i) {
+        return "<tr>" + r.map(function (c) { return cellHtml(c, i === 0 ? "th" : "td"); }).join("") + "</tr>";
+      }).join("") + "</table></div>";
+  }
+  function figuresHtml(q) {
+    return (q.code ? '<pre class="code">' + esc(q.code) + "</pre>" : "") +
+      tableHtml(q.table) +
+      (q.tables || []).map(function (t) { return tableHtml(t.rows, t.caption); }).join("") +
+      (q.image ? [q.image] : []).concat(q.images || []).map(function (src) {
+        return '<img class="qimg" src="' + esc(src) + '" alt="問題の図">';
+      }).join("");
+  }
   function answerSet(q) { return Array.isArray(q.answer) ? q.answer.slice().sort() : [q.answer]; }
   function sameSet(a, b) {
     if (a.length !== b.length) return false;
@@ -80,66 +106,54 @@
     } catch (e) { /* 保存できない環境では無視 */ }
   }
 
-  // ---------- 復習ノート（ブラウザに保存） ----------
-  // { "<file>#<問題番号>": { file, index, title, category, text, reason, addedAt, wrongCount, streak, lastAt, memo } }
-  function loadNotes() {
-    try { return JSON.parse(localStorage.getItem(NOTE_KEY)) || {}; } catch (e) { return {}; }
+  // 間違えた問題の記録: { "genre/exam/year": [元の問題番号, ...] }
+  function loadWrongAll() {
+    try { return JSON.parse(localStorage.getItem(WRONG_KEY)) || {}; } catch (e) { return {}; }
   }
-  function saveNotes(n) {
-    try { localStorage.setItem(NOTE_KEY, JSON.stringify(n)); } catch (e) { /* 保存できない環境では無視 */ }
-    updateNoteLink();
+  function loadWrong(key) { return loadWrongAll()[key] || []; }
+  function updateWrong(key, list) {
+    try {
+      const all = loadWrongAll();
+      const set = (all[key] || []).slice();
+      list.forEach(function (x) {
+        const p = set.indexOf(x.orig);
+        if (!x.ok && p < 0) set.push(x.orig);
+        if (x.ok && p >= 0) set.splice(p, 1);
+      });
+      set.sort(function (a, b) { return a - b; });
+      if (set.length) all[key] = set; else delete all[key];
+      localStorage.setItem(WRONG_KEY, JSON.stringify(all));
+    } catch (e) { /* 保存できない環境では無視 */ }
   }
-  function noteId(ref) { return ref.file + "#" + ref.index; }
-  function isNoted(ref) { return !!loadNotes()[noteId(ref)]; }
-  function addNote(ref, q, reason) {
-    const n = loadNotes(), id = noteId(ref);
-    if (!n[id]) {
-      n[id] = { file: ref.file, index: ref.index, title: ref.title || "", category: q.category || "", text: q.text,
-        reason: reason, addedAt: new Date().toISOString(), wrongCount: 0, streak: 0, lastAt: null, memo: "" };
-    }
-    saveNotes(n);
-    return n[id];
-  }
-  function removeNote(ref) {
-    const n = loadNotes();
-    delete n[noteId(ref)];
-    saveNotes(n);
-  }
-  function toggleNote(ref, q) { isNoted(ref) ? removeNote(ref) : addNote(ref, q, "manual"); }
-  function updateNoteLink() {
-    const el = document.getElementById("noteLink");
-    if (el) el.innerHTML = "📒 復習ノート <b>" + Object.keys(loadNotes()).length + "</b>";
+  function clearWrong(key) {
+    try { const all = loadWrongAll(); delete all[key]; localStorage.setItem(WRONG_KEY, JSON.stringify(all)); } catch (e) { /* 無視 */ }
   }
 
-  // 解説ブロック（問題全体の解説 + 選択肢ごとの解説）
-  function explanationHtml(q, order) {
-    const ce = q.choiceExplanations || [];
-    const per = order.filter(function (orig) { return ce[orig]; }).map(function (orig) {
-      return "<li><b>" + LABELS[order.indexOf(orig)] + "</b> " + nl2br(ce[orig]) + "</li>";
-    }).join("");
-    if (!q.explanation && !per) return '<div class="expl none"><b>解説</b><p>この問題の解説は登録されていません。</p></div>';
-    return '<div class="expl"><b>解説</b>' + (q.explanation ? "<p>" + nl2br(q.explanation) + "</p>" : "") +
-      (per ? '<ul class="expl-choices">' + per + "</ul>" : "") + "</div>";
+  // 結果画面で「記録」した問題: { "genre/exam": [{ y: 年度 id, i: 元の問題番号 }, ...] }
+  // 試験の種類（年度選択の画面）で、年度をまたいで選んで受けられる
+  const SAVED_KEY = "shiken-saved-v1";
+  function loadSavedAll() {
+    try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || {}; } catch (e) { return {}; }
   }
-  // 問題文・選択肢（正解/自分の解答つき）・解説
-  function answerDetailHtml(q, order, sel) {
-    const lab = function (orig) { return LABELS[order.indexOf(orig)]; };
-    return '<div class="qtext">' + nl2br(q.text) + "</div>" +
-      (q.code ? '<pre class="code">' + esc(q.code) + "</pre>" : "") +
-      (q.image ? '<img class="qimg" src="' + esc(q.image) + '" alt="問題の図">' : "") +
-      '<ul class="ans-choices">' + order.map(function (orig, i) {
-        const isC = answerSet(q).indexOf(orig) >= 0, isS = sel && sel.indexOf(orig) >= 0;
-        return '<li class="' + (isC ? "correct" : isS ? "wrong" : "") + '"><b>' + LABELS[i] + "</b> " + nl2br(q.choices[orig]) +
-          (isC ? " <em>正解</em>" : "") + (isS ? ' <em class="you">あなたの解答</em>' : "") + "</li>";
-      }).join("") + "</ul>" +
-      (sel ? "<p>あなたの解答: " + (sel.length ? sel.map(lab).join("・") : "未解答") + "　正解: " + answerSet(q).map(lab).join("・") + "</p>"
-        : "<p>正解: " + answerSet(q).map(lab).join("・") + "</p>") +
-      explanationHtml(q, order);
+  function loadSaved(ekey) { return loadSavedAll()[ekey] || []; }
+  function storeSaved(ekey, list) {
+    try {
+      const all = loadSavedAll();
+      if (list.length) all[ekey] = list; else delete all[ekey];
+      localStorage.setItem(SAVED_KEY, JSON.stringify(all));
+    } catch (e) { /* 保存できない環境では無視 */ }
   }
-  function noteBtnHtml(ref, extraCls) {
-    const on = isNoted(ref);
-    return '<button class="btn note' + (on ? " on" : "") + (extraCls ? " " + extraCls : "") + '" data-note="' + esc(noteId(ref)) + '">' +
-      (on ? "📒 ノート登録済み" : "＋ 復習ノートに追加") + "</button>";
+  function savedIndex(list, ref) {
+    return list.findIndex(function (x) { return x.y === ref.y && x.i === ref.i; });
+  }
+  function setSaved(ekey, refs, on) {
+    const list = loadSaved(ekey);
+    refs.forEach(function (ref) {
+      const p = savedIndex(list, ref);
+      if (on && p < 0) list.push({ y: ref.y, i: ref.i });
+      if (!on && p >= 0) list.splice(p, 1);
+    });
+    storeSaved(ekey, list);
   }
 
   // ---------- 画面: 選択（ジャンル → 試験 → 年度） ----------
@@ -155,26 +169,58 @@
     }).join("") + "</ol>";
   }
 
+  // ジャンルを group（資格試験 / 大学試験）ごとにまとめる。並びは catalog の登場順
+  function genreGroups() {
+    const out = [];
+    catalog.forEach(function (g) {
+      const name = g.group || "";
+      let grp = out.find(function (x) { return x.name === name; });
+      if (!grp) { grp = { name: name, items: [] }; out.push(grp); }
+      grp.items.push(g);
+    });
+    return out;
+  }
+
   function renderGenres() {
     topbarRight.innerHTML = "";
     app.innerHTML = steps(0) +
       "<h1>ジャンルを選択</h1>" +
-      '<div class="cards">' + catalog.map(function (g) {
-        const n = (g.exams || []).length;
-        return '<a class="card" href="#/' + encodeURIComponent(g.id) + '"><h2>' + esc(g.name) + "</h2><p>" + esc(g.description || "") +
-          '</p><span class="meta">' + n + " 種類の試験</span></a>";
-      }).join("") + "</div>" +
+      genreGroups().map(function (grp) {
+        return (grp.name ? '<h2 class="group-h">' + esc(grp.name) + "</h2>" : "") +
+          '<div class="cards">' + grp.items.map(function (g) {
+            const n = (g.exams || []).length;
+            return '<a class="card" href="#/' + encodeURIComponent(g.id) + '"><h2>' + esc(g.name) + "</h2><p>" + esc(g.description || "") +
+              '</p><span class="meta">' + n + (g.kind === "subject" ? " 科目" : " 種類の試験") + "</span></a>";
+          }).join("") + "</div>";
+      }).join("") +
       (catalog.length ? "" : '<p class="empty">data/catalog.js に試験が登録されていません。</p>');
   }
 
   function renderExams(g) {
     topbarRight.innerHTML = "";
-    app.innerHTML = steps(1) + breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name }]) +
-      "<h1>試験の種類を選択</h1>" +
+    app.innerHTML = (g.kind === "subject" ? "" : steps(1)) + breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name }]) +
+      "<h1>" + (g.kind === "subject" ? "科目を選択" : "試験の種類を選択") + "</h1>" +
       '<div class="cards">' + (g.exams || []).map(function (e) {
         return '<a class="card" href="#/' + encodeURIComponent(g.id) + "/" + encodeURIComponent(e.id) + '"><h2>' + esc(e.name) + "</h2><p>" +
-          esc(e.description || "") + '</p><span class="meta">' + (e.years || []).length + " 回分</span></a>";
-      }).join("") + "</div>";
+          esc(e.description || "") + '</p><span class="meta">' + (g.kind === "subject" ? (e.file ? "問題あり" : "問題準備中") : (e.years || []).length + " 回分") + "</span></a>";
+      }).join("") + "</div>" +
+      ((g.exams || []).length ? "" : '<p class="empty">' + (g.kind === "subject" ? "科目" : "試験") + "はまだありません。</p>");
+  }
+
+  // 科目（数学・物理学など）: 問題プールを読み込んで科目ページへ
+  function renderSubject(g, e) {
+    topbarRight.innerHTML = "";
+    const crumbs = breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name, href: "#/" + g.id }, { label: e.name }]);
+    if (!e.file) {
+      app.innerHTML = crumbs + "<h1>" + esc(e.name) + '</h1><p class="empty">この科目の問題はまだありません。</p>';
+      return;
+    }
+    app.innerHTML = crumbs + '<p class="loading">読み込み中…</p>';
+    loadExamFile(e.file).then(function (data) {
+      window.AnswerMode.renderSubject(essayCtx(), g, e, data);
+    }).catch(function (err) {
+      app.innerHTML = crumbs + '<p class="error">' + esc(err.message) + "</p>";
+    });
   }
 
   function renderYears(g, e) {
@@ -189,16 +235,108 @@
           const best = Math.max.apply(null, recs.map(function (r) { return r.rate; }));
           meta = "受験 " + recs.length + " 回 ・ 最高 " + best + "% ・ 前回 " + recs[recs.length - 1].rate + "%";
         }
+        const wn = loadWrong(g.id + "/" + e.id + "/" + y.id).length;
+        if (wn) meta += " ・ 間違えた問題 " + wn + " 問";
         return '<a class="row" href="#/' + [g.id, e.id, y.id].map(encodeURIComponent).join("/") + '"><span class="row-title">' +
           esc(y.label) + '</span><span class="row-meta">' + meta + "</span><span class=\"chev\">›</span></a>";
-      }).join("") + "</div>";
+      }).join("") + "</div>" +
+      ((e.years || []).length ? "" : '<p class="empty">この試験の過去問はまだ登録されていません。</p>');
+    renderSavedBox(g, e);
+  }
+
+  // 年度選択の画面の上に「記録した問題」を出し、選んで受けられるようにする
+  function renderSavedBox(g, e) {
+    const ekey = g.id + "/" + e.id;
+    const yearOrder = (e.years || []).map(function (y) { return y.id; });
+    const list = loadSaved(ekey).filter(function (r) { return yearOrder.indexOf(r.y) >= 0; });
+    if (!list.length) return;
+    list.sort(function (a, b) { return yearOrder.indexOf(a.y) - yearOrder.indexOf(b.y) || a.i - b.i; });
+    const box = document.createElement("details");
+    box.className = "saved-box";
+    box.innerHTML = '<summary><span class="saved-star">★</span> 記録した問題 <b>' + list.length + " 問</b><small>（選んで受ける）</small></summary>" +
+      '<p class="note">結果画面で記録した問題です。受けたい問題にチェックを入れてください。</p>' +
+      '<div class="saved-tools"><button class="linkbtn" type="button" id="svAll">すべて選択</button>' +
+      '<button class="linkbtn" type="button" id="svNone">選択を解除</button></div>' +
+      '<ul class="saved-list">' + list.map(function (r, k) {
+        const y = findYear(e, r.y);
+        return '<li><label><input type="checkbox" class="svsel" value="' + k + '" checked>' +
+          '<span class="sv-year">' + esc(y.label) + "</span><b>問" + (r.i + 1) + '</b><span class="sv-text" data-k="' + k + '">読み込み中…</span></label></li>';
+      }).join("") + "</ul>" +
+      '<fieldset class="opts"><legend>受験モード</legend>' +
+      '<label><input type="radio" name="svmode" value="exam" checked> 本番モード <small>（最後にまとめて採点）</small></label>' +
+      '<label><input type="radio" name="svmode" value="practice"> 練習モード <small>（1問ごとに正誤と解説を表示）</small></label>' +
+      '<label><input type="checkbox" id="svShuffleQ"> 問題の順番をシャッフル</label>' +
+      '<label><input type="checkbox" id="svShuffleC"> 選択肢の順番をシャッフル</label></fieldset>' +
+      '<div class="start-actions"><button class="btn primary big" type="button" id="svStart" disabled>選んだ問題を受ける（<span id="svCount">' + list.length + "</span> 問）</button>" +
+      '<button class="btn" type="button" id="svDel">選んだ問題を記録から外す</button></div>';
+    const h1 = app.querySelector("h1");
+    h1.parentNode.insertBefore(box, h1.nextSibling);
+
+    // 問題文の 1 行目と分野を表示する
+    const datas = {};
+    const files = {};
+    list.forEach(function (r) { files[r.y] = findYear(e, r.y).file; });
+    // loadExamFile は同時に 1 つずつしか読めないので順番に読む
+    Object.keys(files).reduce(function (p, yid) {
+      return p.then(function () {
+        return loadExamFile(files[yid]).then(function (d) { datas[yid] = d; }, function () { datas[yid] = null; });
+      });
+    }, Promise.resolve()).then(function () {
+      if (!box.isConnected) return;
+      list.forEach(function (r, k) {
+        const d = datas[r.y], q = d && d.questions && d.questions[r.i];
+        const el = box.querySelector('.sv-text[data-k="' + k + '"]');
+        el.innerHTML = q ? (q.category ? '<span class="tag">' + esc(q.category) + "</span>" : "") + esc(q.text.split("\n")[0].slice(0, 50)) : "（問題が見つかりません）";
+      });
+      count();
+    });
+
+    function chosen() {
+      return Array.from(box.querySelectorAll(".svsel:checked")).map(function (c) { return list[Number(c.value)]; });
+    }
+    function count() {
+      const n = chosen().length;
+      box.querySelector("#svCount").textContent = n;
+      box.querySelector("#svStart").disabled = !n;
+      box.querySelector("#svDel").disabled = !n;
+    }
+    box.addEventListener("change", function (ev) { if (ev.target.classList.contains("svsel")) count(); });
+    box.querySelector("#svAll").onclick = function () { box.querySelectorAll(".svsel").forEach(function (c) { c.checked = true; }); count(); };
+    box.querySelector("#svNone").onclick = function () { box.querySelectorAll(".svsel").forEach(function (c) { c.checked = false; }); count(); };
+    box.querySelector("#svDel").onclick = function () {
+      const refs = chosen();
+      if (!refs.length || !confirm("選んだ " + refs.length + " 問を記録から外しますか？")) return;
+      setSaved(ekey, refs, false);
+      renderYears(g, e);
+      const nb = app.querySelector(".saved-box");
+      if (nb) nb.open = true;
+    };
+    box.querySelector("#svStart").onclick = function () {
+      const refs = chosen().filter(function (r) { const d = datas[r.y]; return d && d.questions && d.questions[r.i]; });
+      if (!refs.length) return;
+      const data = {
+        title: e.name + " 記録した問題",
+        questions: refs.map(function (r) { return datas[r.y].questions[r.i]; }),
+        src: refs.map(function (r) { return { y: r.y, i: r.i, label: findYear(e, r.y).label }; }),
+        timeLimit: null, passingRate: null
+      };
+      startExam(g, e, { id: "saved", label: "記録した問題" }, data, {
+        practice: box.querySelector('input[name="svmode"]:checked').value === "practice",
+        shuffleQ: box.querySelector("#svShuffleQ").checked,
+        shuffleC: box.querySelector("#svShuffleC").checked,
+        noTimer: true
+      });
+    };
   }
 
   function renderStart(g, e, y) {
     topbarRight.innerHTML = "";
     app.innerHTML = steps(3) + '<p class="loading">読み込み中…</p>';
     loadExamFile(y.file).then(function (data) {
+      if (data.format === "essay") return window.EssayMode.renderStart(essayCtx(), g, e, y, data);
       const n = data.questions.length;
+      const key = g.id + "/" + e.id + "/" + y.id;
+      const wrong = loadWrong(key).filter(function (k) { return k < n; });
       app.innerHTML = steps(3) +
         breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name, href: "#/" + g.id }, { label: e.name, href: "#/" + g.id + "/" + e.id }, { label: y.label }]) +
         '<section class="start">' +
@@ -217,18 +355,26 @@
         '<label><input type="checkbox" id="optShuffleQ"> 問題の順番をシャッフル</label>' +
         '<label><input type="checkbox" id="optShuffleC"> 選択肢の順番をシャッフル</label>' +
         '<label><input type="checkbox" id="optNoTimer"> 制限時間なし</label>' +
-        '<label><input type="checkbox" id="optAutoNote" checked> 間違えた問題を自動で復習ノートに追加</label>' +
         "</fieldset>" +
-        '<button class="btn primary big" id="startBtn">試験を開始する</button>' +
+        '<div class="start-actions"><button class="btn primary big" id="startBtn">試験を開始する</button>' +
+        (wrong.length ? '<button class="btn big" id="wrongBtn">間違えた問題だけ受ける（' + wrong.length + " 問）</button>" : "") + "</div>" +
+        (wrong.length ? '<p class="note">間違えた問題の記録: ' + wrong.map(function (n) { return "問" + (n + 1); }).join("、") +
+          '　<button class="linkbtn" id="clearWrong">記録を消す</button></p>' : "") +
         "</section>";
-      document.getElementById("startBtn").onclick = function () {
-        startExam(g, e, y, data, {
+      function opts() {
+        return {
           practice: document.querySelector('input[name="mode"]:checked').value === "practice",
           shuffleQ: document.getElementById("optShuffleQ").checked,
           shuffleC: document.getElementById("optShuffleC").checked,
-          noTimer: document.getElementById("optNoTimer").checked,
-          autoNote: document.getElementById("optAutoNote").checked
-        });
+          noTimer: document.getElementById("optNoTimer").checked
+        };
+      }
+      document.getElementById("startBtn").onclick = function () { startExam(g, e, y, data, opts()); };
+      const wb = document.getElementById("wrongBtn");
+      if (wb) wb.onclick = function () { startExam(g, e, y, data, opts(), wrong); };
+      const cw = document.getElementById("clearWrong");
+      if (cw) cw.onclick = function () {
+        if (confirm("この回の「間違えた問題」の記録を消しますか？")) { clearWrong(key); renderStart(g, e, y); }
       };
     }).catch(function (err) {
       app.innerHTML = '<p class="error">' + esc(err.message) + '</p><p><a href="#/">ジャンル選択に戻る</a></p>';
@@ -239,13 +385,11 @@
   let session = null;
   let timerId = null;
 
-  // g, e, y が null のときは復習ノートからの受験（data.refs に各問題の出どころが入る）
   function startExam(g, e, y, data, opts, onlyIndexes) {
     let qs = data.questions.map(function (q, i) {
       let order = q.choices.map(function (_, k) { return k; });
       if (opts.shuffleC) order = shuffle(order);
-      const ref = data.refs ? data.refs[i] : { file: y.file, index: i, title: data.title || e.name + " " + y.label };
-      return { q: q, orig: i, order: order, ref: ref };
+      return { q: q, orig: i, order: order };
     });
     if (onlyIndexes) qs = qs.filter(function (x) { return onlyIndexes.indexOf(x.orig) >= 0; });
     if (opts.shuffleQ) qs = shuffle(qs);
@@ -255,11 +399,12 @@
       g: g, e: e, y: y, data: data, opts: opts, items: qs,
       answers: qs.map(function () { return []; }), // 元の選択肢番号
       flags: qs.map(function () { return false; }),
+      marks: qs.map(function () { return false; }), // 受験者が付けたチェック（結果に印を出す）
       checked: qs.map(function () { return false; }), // 練習モードで確認済み
-      cur: 0, start: Date.now(), limit: scaled, retry: !!onlyIndexes, notebook: !g
+      cur: 0, start: Date.now(), limit: scaled, retry: !!onlyIndexes
     };
-    document.body.classList.add("in-exam");
     window.onbeforeunload = function () { return "受験中です。"; };
+    document.body.classList.add("in-cbt");
     renderQuestion();
     if (timerId) clearInterval(timerId);
     timerId = setInterval(tick, 500);
@@ -273,12 +418,14 @@
     if (session.limit) {
       const left = session.limit - elapsed;
       if (el) {
-        el.textContent = "残り " + fmtTime(left);
+        // 「残り時間 100:20」のように 分:秒 で表示
+        const sec = Math.max(0, Math.floor(left));
+        el.textContent = "残り時間 " + Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
         el.classList.toggle("warn", left <= 60);
       }
       if (left <= 0) { finishExam(true); }
     } else if (el) {
-      el.textContent = "経過 " + fmtTime(elapsed);
+      el.textContent = "経過時間 " + fmtTime(elapsed);
     }
   }
 
@@ -289,57 +436,66 @@
     const showResult = s.opts.practice && s.checked[i];
     const correctSet = answerSet(q);
 
+    const answeredCount = s.answers.filter(function (a) { return a.length; }).length;
     topbarRight.innerHTML = '<span class="timer" id="timer"></span>' +
-      '<button class="btn danger" id="finishBtn">試験終了</button>';
+      '<button class="btn danger" id="finishBtn">終了</button>';
 
-    const choicesHtml = item.order.map(function (orig, k) {
+    // 選択肢: 左に文字、右に解答ボタン
+    function stateCls(orig) {
       const chosen = sel.indexOf(orig) >= 0;
-      let cls = "choice" + (chosen ? " chosen" : "");
+      let cls = chosen ? " chosen" : "";
       if (showResult) {
         if (correctSet.indexOf(orig) >= 0) cls += " correct";
         else if (chosen) cls += " wrong";
       }
-      return '<button class="' + cls + '" data-orig="' + orig + '"' + (showResult ? " disabled" : "") + '>' +
-        '<span class="lbl">' + LABELS[k] + "</span><span class=\"txt\">" + nl2br(q.choices[orig]) + "</span></button>";
-    }).join("");
+      return cls;
+    }
+    const choicesHtml =
+      '<ol class="choice-list">' + item.order.map(function (orig, k) {
+        return '<li class="ctext' + stateCls(orig) + '"><span class="lbl">' + LABELS[k] + '</span><span class="txt">' + nl2br(q.choices[orig]) + "</span></li>";
+      }).join("") + "</ol>";
+    // 問題枠の右に置く「選択肢」パネル
+    const padHtml =
+      '<aside class="answer-pad" role="group" aria-label="選択肢"><div class="pad-title">選択肢' + (multi ? "<small>（複数選択）</small>" : "") + "</div>" +
+      item.order.map(function (orig, k) {
+        return '<button class="choice' + stateCls(orig) + '" data-orig="' + orig + '"' + (showResult ? " disabled" : "") +
+          ' aria-pressed="' + (sel.indexOf(orig) >= 0) + '">' + LABELS[k] + "</button>";
+      }).join("") + "</aside>";
 
     let feedback = "";
     if (showResult) {
       const ok = sameSet(sel, correctSet);
       feedback = '<div class="feedback ' + (ok ? "ok" : "ng") + '"><b>' + (ok ? "○ 正解" : "× 不正解") + "</b>　正解: " +
-        correctSet.map(function (c) { return LABELS[item.order.indexOf(c)]; }).join("・") + "</div>" +
-        explanationHtml(q, item.order);
+        correctSet.map(function (c) { return LABELS[item.order.indexOf(c)]; }).join("・") +
+        (q.explanation ? '<p>' + nl2br(q.explanation) + "</p>" : "") + "</div>";
     }
 
     app.innerHTML =
       '<div class="cbt">' +
       '<section class="qpane">' +
       '<div class="qhead"><span class="qno">問' + (i + 1) + '<small> / ' + s.items.length + "</small></span>" +
+      (s.data.src ? '<span class="tag">' + esc(s.data.src[item.orig].label) + " 問" + (s.data.src[item.orig].i + 1) + "</span>" :
+        s.retry ? '<span class="tag">元の問' + (item.orig + 1) + "</span>" : "") +
       (q.category ? '<span class="tag">' + esc(q.category) + "</span>" : "") +
       (multi ? '<span class="tag multi">複数選択</span>' : "") +
-      (s.notebook ? '<span class="tag src">' + esc(item.ref.title) + "</span>" : "") +
-      '<span class="qhead-btns">' + noteBtnHtml(item.ref) +
-      '<button class="btn flag' + (s.flags[i] ? " on" : "") + '" id="flagBtn">' + (s.flags[i] ? "★ 見直し中" : "☆ 後で見直す") + "</button></span></div>" +
+      (s.flags[i] ? '<span class="tag flagtag">★ 見直し</span>' : "") +
+      '<button class="btn markbtn' + (s.marks[i] ? " on" : "") + '" id="markBtn" aria-pressed="' + s.marks[i] + '">' +
+      (s.marks[i] ? "✔ チェック済み" : "☐ チェック") + "</button></div>" +
       '<div class="qtext">' + nl2br(q.text) + "</div>" +
-      (q.code ? "<pre class=\"code\">" + esc(q.code) + "</pre>" : "") +
-      (q.image ? '<img class="qimg" src="' + esc(q.image) + '" alt="問題の図">' : "") +
+      figuresHtml(q) +
       '<div class="choices">' + choicesHtml + "</div>" +
       feedback +
-      '<div class="qnav">' +
-      '<button class="btn" id="prevBtn"' + (i === 0 ? " disabled" : "") + ">‹ 前へ</button>" +
+      "</section>" +
+      padHtml +
+      // 問題枠の下: 左に「問題一覧」「電卓」、右に「後で見直す」「前へ」。「次へ」は選択肢パネルの下
+      '<div class="qactions"><div class="qa-left">' +
+      '<button class="btn" id="listBtn">問題一覧 <small>' + answeredCount + "/" + s.items.length + "</small></button>" +
+      '<button class="btn" id="calcBtn">電卓</button></div><div class="qa-right">' +
       (s.opts.practice && !s.checked[i] ? '<button class="btn primary" id="checkBtn"' + (sel.length ? "" : " disabled") + ">解答を確認</button>" : "") +
-      (i < s.items.length - 1 ? '<button class="btn primary" id="nextBtn">次へ ›</button>' : '<button class="btn primary" id="reviewBtn">見直し画面へ</button>') +
-      "</div></section>" +
-      '<aside class="panel"><h3>問題一覧</h3><div class="grid">' + s.items.map(function (_, k) {
-        let cls = "cell";
-        if (s.answers[k].length) cls += " answered";
-        if (s.flags[k]) cls += " flagged";
-        if (k === i) cls += " current";
-        return '<button class="' + cls + '" data-go="' + k + '">' + (k + 1) + "</button>";
-      }).join("") + "</div>" +
-      '<ul class="legend"><li><i class="cell answered"></i>解答済み</li><li><i class="cell"></i>未解答</li><li><i class="cell flagged"></i>見直し</li></ul>' +
-      '<p class="count">解答済み ' + s.answers.filter(function (a) { return a.length; }).length + " / " + s.items.length + "</p>" +
-      "</aside></div>";
+      '<button class="btn flag' + (s.flags[i] ? " on" : "") + '" id="flagBtn">' + (s.flags[i] ? "★ 見直し中" : "☆ 後で見直す") + "</button>" +
+      '<button class="btn" id="prevBtn"' + (i === 0 ? " disabled" : "") + ">‹ 前へ</button></div></div>" +
+      '<div class="qa-next"><button class="btn primary" id="nextBtn"' + (i === s.items.length - 1 ? " disabled" : "") + ">次へ ›</button></div>" +
+      "</div>";
 
     app.querySelectorAll(".choice").forEach(function (b) {
       b.onclick = function () {
@@ -353,88 +509,228 @@
         renderQuestion();
       };
     });
-    app.querySelectorAll("[data-go]").forEach(function (b) {
-      b.onclick = function () { go(Number(b.dataset.go)); };
-    });
     document.getElementById("flagBtn").onclick = function () { s.flags[i] = !s.flags[i]; renderQuestion(); };
-    app.querySelector("[data-note]").onclick = function () { toggleNote(item.ref, q); renderQuestion(); };
+    document.getElementById("markBtn").onclick = function () { s.marks[i] = !s.marks[i]; renderQuestion(); };
     document.getElementById("prevBtn").onclick = function () { go(i - 1); };
-    const nb = document.getElementById("nextBtn"); if (nb) nb.onclick = function () { go(i + 1); };
-    const rb = document.getElementById("reviewBtn"); if (rb) rb.onclick = renderReview;
+    document.getElementById("nextBtn").onclick = function () { go(i + 1); };
     const cb = document.getElementById("checkBtn"); if (cb) cb.onclick = function () { s.checked[i] = true; renderQuestion(); };
-    document.getElementById("finishBtn").onclick = renderReview;
+    document.getElementById("listBtn").onclick = openList;
+    document.getElementById("calcBtn").onclick = Calc.toggle;
+    document.getElementById("finishBtn").onclick = openFinish;
     tick();
   }
 
   function go(k) {
     if (k < 0 || k >= session.items.length) return;
+    closeModal();
     session.cur = k;
     renderQuestion();
     window.scrollTo(0, 0);
   }
 
-  function renderReview() {
+  // ---------- モーダル（問題一覧・試験終了の確認） ----------
+  let modal = null;
+  function openModal(html, cls) {
+    closeModal();
+    modal = document.createElement("div");
+    modal.className = "modal-back";
+    modal.innerHTML = '<div class="modal ' + (cls || "") + '" role="dialog" aria-modal="true">' + html + "</div>";
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal || ev.target.closest("[data-close]")) closeModal();
+    });
+    document.body.appendChild(modal);
+    return modal;
+  }
+  function closeModal() {
+    if (modal) { modal.remove(); modal = null; }
+  }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && modal) { ev.stopImmediatePropagation(); closeModal(); }
+  });
+
+  function openList() {
     const s = session;
-    const unanswered = s.answers.filter(function (a) { return !a.length; }).length;
-    const flagged = s.flags.filter(Boolean).length;
-    topbarRight.innerHTML = '<span class="timer" id="timer"></span>';
-    app.innerHTML = '<section class="review">' +
-      "<h1>見直し</h1>" +
-      '<p>未解答 <b class="' + (unanswered ? "ng" : "") + '">' + unanswered + "</b> 問 ・ 見直しマーク <b>" + flagged + "</b> 問</p>" +
+    const answered = s.answers.filter(function (a) { return a.length; }).length;
+    const m = openModal(
+      '<div class="modal-head"><h3>問題一覧</h3><button class="btn icon" data-close aria-label="閉じる">×</button></div>' +
+      '<p class="count">解答済み ' + answered + " / " + s.items.length + " ・ 見直し " + s.flags.filter(Boolean).length + " 問 ・ チェック " + s.marks.filter(Boolean).length + " 問</p>" +
       '<div class="grid big">' + s.items.map(function (_, k) {
         let cls = "cell";
         if (s.answers[k].length) cls += " answered";
         if (s.flags[k]) cls += " flagged";
+        if (s.marks[k]) cls += " marked";
+        if (k === s.cur) cls += " current";
         return '<button class="' + cls + '" data-go="' + k + '">' + (k + 1) + "</button>";
       }).join("") + "</div>" +
-      '<div class="qnav"><button class="btn" id="backBtn">問題に戻る</button>' +
-      '<button class="btn danger" id="endBtn">採点して終了する</button></div></section>';
-    app.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function () { go(Number(b.dataset.go)); }; });
-    document.getElementById("backBtn").onclick = function () { go(s.cur); };
-    document.getElementById("endBtn").onclick = function () {
-      if (confirm("試験を終了して採点します。よろしいですか？" + (unanswered ? "\n（未解答が " + unanswered + " 問あります）" : ""))) finishExam(false);
-    };
-    tick();
+      '<ul class="legend"><li><i class="cell answered"></i>解答済み</li><li><i class="cell"></i>未解答</li><li><i class="cell flagged"></i>見直し</li><li><i class="cell marked"></i>チェック</li><li><i class="cell current"></i>表示中</li></ul>',
+      "list-modal");
+    m.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function () { go(Number(b.dataset.go)); }; });
   }
+
+  function openFinish() {
+    const s = session;
+    const unanswered = s.answers.filter(function (a) { return !a.length; }).length;
+    const flagged = s.flags.filter(Boolean).length;
+    const marked = s.marks.filter(Boolean).length;
+    const m = openModal(
+      "<h3>試験を終了して採点しますか？</h3>" +
+      "<p>未解答 <b class=\"" + (unanswered ? "ng" : "") + "\">" + unanswered + "</b> 問 ・ 見直しマーク <b>" + flagged + "</b> 問 ・ チェック <b>" + marked + "</b> 問</p>" +
+      (unanswered ? '<p class="note">未解答の問題は不正解になります。</p>' : "") +
+      '<div class="modal-actions"><button class="btn" data-close>試験に戻る</button>' +
+      '<button class="btn danger-fill" id="endBtn">終了して採点する</button></div>',
+      "finish-modal");
+    m.querySelector("#endBtn").onclick = function () { closeModal(); finishExam(false); };
+  }
+
+  // ---------- 電卓 ----------
+  const Calc = (function () {
+    let box = null, disp = "0", acc = null, op = null, fresh = true;
+    // 移動した位置を覚えておき、次に開いたときも同じ場所に出す
+    const POS_KEY = "shiken-calc-pos";
+    let pos = null;
+    try { pos = JSON.parse(localStorage.getItem(POS_KEY)); } catch (e) { pos = null; }
+    function place() {
+      if (!box || !pos) return;
+      const r = box.getBoundingClientRect();
+      const x = Math.min(Math.max(0, pos.x), Math.max(0, window.innerWidth - r.width));
+      const y = Math.min(Math.max(0, pos.y), Math.max(0, window.innerHeight - r.height));
+      box.style.left = x + "px"; box.style.top = y + "px"; box.style.right = "auto"; box.style.bottom = "auto";
+    }
+    window.addEventListener("resize", place);
+    const SYM = { "+": "+", "-": "−", "*": "×", "/": "÷" };
+    const KEYS = [
+      ["C", "clear"], ["CE", "ce"], ["⌫", "bs"], ["÷", "op/"],
+      ["7", "d7"], ["8", "d8"], ["9", "d9"], ["×", "op*"],
+      ["4", "d4"], ["5", "d5"], ["6", "d6"], ["−", "op-"],
+      ["1", "d1"], ["2", "d2"], ["3", "d3"], ["+", "op+"],
+      ["±", "neg"], ["0", "d0"], [".", "d."], ["=", "eq"],
+      ["√", "sqrt"], ["%", "pct"]
+    ];
+    function fmt(x) {
+      if (!isFinite(x)) return "エラー";
+      return String(parseFloat(x.toPrecision(12)));
+    }
+    function num() { return disp === "エラー" ? 0 : parseFloat(disp); }
+    function calc(a, o, b) {
+      return o === "+" ? a + b : o === "-" ? a - b : o === "*" ? a * b : b === 0 ? NaN : a / b;
+    }
+    function press(k) {
+      if (disp === "エラー" && k !== "clear") { disp = "0"; acc = null; op = null; fresh = true; }
+      if (k[0] === "d") {
+        const d = k.slice(1);
+        if (fresh) { disp = d === "." ? "0." : d; fresh = false; }
+        else if (d === "." && disp.indexOf(".") >= 0) return;
+        else if (disp.replace(/[-.]/g, "").length >= 15) return;
+        else disp = disp === "0" && d !== "." ? d : disp + d;
+      } else if (k.slice(0, 2) === "op") {
+        if (op && !fresh) { disp = fmt(calc(acc, op, num())); }
+        acc = num(); op = k.slice(2); fresh = true;
+      } else if (k === "eq") {
+        if (!op) return;
+        disp = fmt(calc(acc, op, num())); acc = null; op = null; fresh = true;
+      } else if (k === "clear") { disp = "0"; acc = null; op = null; fresh = true; }
+      else if (k === "ce") { disp = "0"; fresh = true; }
+      else if (k === "bs") {
+        if (fresh) return;
+        disp = disp.length > 1 && !(disp.length === 2 && disp[0] === "-") ? disp.slice(0, -1) : "0";
+      } else if (k === "neg") { if (disp !== "0") disp = disp[0] === "-" ? disp.slice(1) : "-" + disp; }
+      else if (k === "sqrt") { disp = fmt(Math.sqrt(num())); fresh = true; }
+      else if (k === "pct") { disp = fmt(num() / 100); fresh = true; }
+      draw();
+    }
+    function draw() {
+      if (!box) return;
+      box.querySelector(".calc-expr").textContent = op ? fmt(acc) + " " + SYM[op] : "";
+      box.querySelector(".calc-disp").textContent = disp;
+    }
+    function open() {
+      if (box) return;
+      box = document.createElement("div");
+      box.className = "calc";
+      box.innerHTML = '<div class="calc-head"><span>電卓</span><button class="btn icon" aria-label="閉じる">×</button></div>' +
+        '<div class="calc-screen"><div class="calc-expr"></div><div class="calc-disp"></div></div>' +
+        '<div class="calc-keys">' + KEYS.map(function (k) {
+          const cls = k[1].slice(0, 2) === "op" || k[1] === "eq" ? " opkey" : k[1][0] === "d" || k[1] === "neg" ? " numkey" : "";
+          return '<button class="ckey' + cls + (k[1] === "eq" ? " eq" : "") + '" data-k="' + k[1] + '">' + k[0] + "</button>";
+        }).join("") + "</div>";
+      box.querySelector(".calc-head .btn").onclick = close;
+      box.querySelectorAll("[data-k]").forEach(function (b) { b.onclick = function () { press(b.dataset.k); }; });
+      // ヘッダーをドラッグして移動
+      const head = box.querySelector(".calc-head");
+      head.addEventListener("pointerdown", function (ev) {
+        if (ev.target.closest("button")) return;
+        const r = box.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+        head.setPointerCapture(ev.pointerId);
+        function move(e) {
+          const x = Math.min(Math.max(0, e.clientX - dx), window.innerWidth - r.width);
+          const y = Math.min(Math.max(0, e.clientY - dy), window.innerHeight - r.height);
+          box.style.left = x + "px"; box.style.top = y + "px"; box.style.right = "auto"; box.style.bottom = "auto";
+        }
+        function up() {
+          head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up);
+          const b = box.getBoundingClientRect();
+          pos = { x: Math.round(b.left), y: Math.round(b.top) };
+          try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (e) { /* 無視 */ }
+        }
+        head.addEventListener("pointermove", move);
+        head.addEventListener("pointerup", up);
+      });
+      document.body.appendChild(box);
+      place();
+      draw();
+    }
+    function close() { if (box) { box.remove(); box = null; } }
+    function toggle() { box ? close() : open(); }
+    // 電卓が開いているときはキーボードでも入力できる
+    document.addEventListener("keydown", function (ev) {
+      if (!box || modal || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.target.closest && ev.target.closest("input, textarea, select")) return;
+      const k = ev.key;
+      let code = null;
+      if (/^[0-9.]$/.test(k)) code = "d" + k;
+      else if ("+-*/".indexOf(k) >= 0) code = "op" + k;
+      else if (k === "Enter" || k === "=") code = "eq";
+      else if (k === "Backspace") code = "bs";
+      else if (k === "Escape") code = "clear";
+      else if (k === "Delete") code = "ce";
+      else if (k === "%") code = "pct";
+      if (!code) return;
+      ev.preventDefault();
+      press(code);
+    });
+    return { toggle: toggle, close: close };
+  })();
 
   // ---------- 画面: 結果 ----------
   function finishExam(timeUp) {
     if (!session) return;
     clearInterval(timerId); timerId = null;
     window.onbeforeunload = null;
-    document.body.classList.remove("in-exam");
+    document.body.classList.remove("in-cbt");
+    closeModal(); Calc.close();
     const s = session; session = null;
     const elapsed = Math.min((Date.now() - s.start) / 1000, s.limit || Infinity);
     const results = s.items.map(function (item, k) {
-      return { item: item, sel: s.answers[k], ok: sameSet(s.answers[k], answerSet(item.q)) };
+      return { item: item, sel: s.answers[k], ok: sameSet(s.answers[k], answerSet(item.q)), marked: s.marks[k] };
     });
+    const examKey = s.g.id + "/" + s.e.id + "/" + s.y.id;
+    const ekey = s.g.id + "/" + s.e.id;
+    const fromSaved = !!s.data.src;
+    // 各問題の元の場所（年度と問題番号）。「記録した問題」を受けたときは年度がまちまち
+    function refOf(r) { return fromSaved ? s.data.src[r.item.orig] : { y: s.y.id, i: r.item.orig }; }
+    // 間違えた問題を年度ごとに自動で控える（正解した問題は外す）
+    const byYear = {};
+    results.forEach(function (r) {
+      const ref = refOf(r);
+      (byYear[ref.y] = byYear[ref.y] || []).push({ orig: ref.i, ok: r.ok });
+    });
+    Object.keys(byYear).forEach(function (yid) { updateWrong(ekey + "/" + yid, byYear[yid]); });
+    const wrongLeft = loadWrong(examKey).length;
+    const markedCount = results.filter(function (r) { return r.marked; }).length;
     const correct = results.filter(function (r) { return r.ok; }).length;
     const rate = Math.round(correct / results.length * 100);
     const pass = s.data.passingRate != null ? rate >= s.data.passingRate : null;
-    if (!s.retry && !s.notebook) saveHistory(s.g.id + "/" + s.e.id + "/" + s.y.id, { date: new Date().toISOString(), correct: correct, total: results.length, rate: rate });
-
-    // 復習ノートの更新（間違えた問題の自動追加・正誤の記録）
-    const notes = loadNotes(), now = new Date().toISOString();
-    let autoAdded = 0;
-    results.forEach(function (r) {
-      const id = noteId(r.item.ref);
-      if (!notes[id] && !r.ok && s.opts.autoNote) {
-        const q = r.item.q;
-        notes[id] = { file: r.item.ref.file, index: r.item.ref.index, title: r.item.ref.title, category: q.category || "", text: q.text,
-          reason: "wrong", addedAt: now, wrongCount: 0, streak: 0, lastAt: null, memo: "" };
-        autoAdded++;
-      }
-      const n = notes[id];
-      if (n) {
-        n.lastAt = now;
-        if (r.ok) n.streak = (n.streak || 0) + 1;
-        else { n.wrongCount = (n.wrongCount || 0) + 1; n.streak = 0; }
-      }
-    });
-    saveNotes(notes);
-    const title = s.notebook ? "復習ノート" : (s.data.title || s.e.name);
-    const backHtml = s.notebook ? '<a class="btn" href="#/notebook">復習ノートに戻る</a>'
-      : '<a class="btn" href="#/' + s.g.id + "/" + s.e.id + '">年度選択に戻る</a>';
+    if (!s.retry && !fromSaved) saveHistory(examKey, { date: new Date().toISOString(), correct: correct, total: results.length, rate: rate });
 
     // 分野別集計
     const cats = {};
@@ -447,13 +743,12 @@
     topbarRight.innerHTML = "";
     app.innerHTML = '<section class="result">' +
       (timeUp ? '<p class="timeup">制限時間になったため、自動で採点しました。</p>' : "") +
-      "<h1>" + esc(title) + (s.retry ? "（間違えた問題の再挑戦）" : "") + " の結果</h1>" +
+      "<h1>" + esc(s.data.title || s.e.name) + (s.retry ? "（間違えた問題の再挑戦）" : "") + " の結果</h1>" +
       '<div class="score">' +
       '<div class="big-rate ' + (pass === null ? "" : pass ? "ok" : "ng") + '">' + rate + "<small>%</small></div>" +
       "<div><p>" + correct + " / " + results.length + " 問正解</p><p>所要時間 " + fmtTime(elapsed) + "</p>" +
       (pass === null ? "" : '<p class="verdict ' + (pass ? "ok" : "ng") + '">' + (pass ? "合格ライン到達" : "合格ライン未達") + "（" + s.data.passingRate + "%）</p>") +
       "</div></div>" +
-      (autoAdded ? '<p class="notice">間違えた ' + autoAdded + ' 問を <a href="#/notebook">復習ノート</a> に追加しました。</p>' : "") +
       '<h2>分野別</h2><table class="cats"><tbody>' + Object.keys(cats).map(function (c) {
         const v = cats[c], p = Math.round(v.ok / v.n * 100);
         return "<tr><th>" + esc(c) + "</th><td>" + v.ok + " / " + v.n + '</td><td class="bar"><span style="width:' + p + '%"></span></td><td>' + p + "%</td></tr>";
@@ -461,42 +756,80 @@
       '<div class="actions">' +
       (results.some(function (r) { return !r.ok; }) ? '<button class="btn primary" id="retryWrong">間違えた問題だけ再挑戦</button>' : "") +
       '<button class="btn" id="retryAll">もう一度受ける</button>' +
-      (s.notebook && results.some(function (r) { return r.ok; }) ? '<button class="btn" id="removeOk">正解した問題をノートから外す</button>' : "") +
-      backHtml + "</div>" +
-      '<h2>解答と解説 <label class="filter"><input type="checkbox" id="onlyWrong"> 間違えた問題のみ表示</label></h2>' +
+      '<a class="btn" id="backYears" href="#/' + s.g.id + "/" + s.e.id + '">年度選択に戻る</a></div>' +
+      '<div class="save-bar"><span class="saved-star">★</span> <span id="saveSum"></span>' +
+      (results.some(function (r) { return !r.ok; }) ? '<button class="btn primary" type="button" id="saveWrongAll">間違えた問題をすべて記録</button>' : "") +
+      '<p class="note">記録した問題は、「' + esc(s.e.name) + "」を選んだ後の年度選択の画面（「★ 記録した問題」）から、選んで受けられます。各問題の「☆ 記録する」でも 1 問ずつ記録・解除できます。</p></div>" +
+      (fromSaved ? "" : '<p class="note">間違えた問題はこの回の開始画面にも控えています（この回で現在 ' + wrongLeft + " 問）。</p>") +
+      (markedCount ? '<p class="marked-sum"><span class="markbadge">✔ チェック</span> を付けた問題: ' +
+        results.map(function (r, k) { return r.marked ? "問" + (k + 1) + (r.ok ? "（○）" : "（×）") : null; }).filter(Boolean).join("、") + "</p>" : "") +
+      '<h2>解答と解説 <label class="filter"><input type="checkbox" id="onlyWrong"> 間違えた問題のみ表示</label>' +
+      (markedCount ? '<label class="filter"><input type="checkbox" id="onlyMarked"> チェックした問題のみ表示</label>' : "") + "</h2>" +
       '<div class="answers">' + results.map(function (r, k) {
-        const q = r.item.q;
-        return '<details class="ans ' + (r.ok ? "ok" : "ng") + '"' + (r.ok ? "" : " open") + ">" +
-          "<summary><span class=\"mark\">" + (r.ok ? "○" : "×") + "</span> 問" + (k + 1) + "　" + esc(q.text.split("\n")[0].slice(0, 60)) + "</summary>" +
-          (s.notebook ? '<p class="src">' + esc(r.item.ref.title) + " 問" + (r.item.ref.index + 1) + "</p>" : "") +
-          answerDetailHtml(q, r.item.order, r.sel) +
-          '<div class="ans-tools">' + noteBtnHtml(r.item.ref) + "</div>" +
+        const q = r.item.q, order = r.item.order;
+        const lab = function (orig) { return LABELS[order.indexOf(orig)]; };
+        return '<details class="ans ' + (r.ok ? "ok" : "ng") + (r.marked ? " marked" : "") + '"' + (r.ok && !r.marked ? "" : " open") + ">" +
+          "<summary><span class=\"mark\">" + (r.ok ? "○" : "×") + "</span> 問" + (k + 1) +
+          (r.marked ? ' <span class="markbadge">✔ チェック</span>' : "") +
+          (fromSaved ? ' <span class="tag">' + esc(refOf(r).label) + " 問" + (refOf(r).i + 1) + "</span>" : "") +
+          "　" + esc(q.text.split("\n")[0].slice(0, 60)) + "</summary>" +
+          '<button class="btn savebtn" type="button" data-save="' + k + '"></button>' +
+          '<div class="qtext">' + nl2br(q.text) + "</div>" +
+          figuresHtml(q) +
+          '<ul class="ans-choices">' + order.map(function (orig, i) {
+            const isC = answerSet(q).indexOf(orig) >= 0, isS = r.sel.indexOf(orig) >= 0;
+            return '<li class="' + (isC ? "correct" : isS ? "wrong" : "") + '"><b>' + LABELS[i] + "</b> " + nl2br(q.choices[orig]) +
+              (isC ? ' <em>正解</em>' : "") + (isS ? ' <em class="you">あなたの解答</em>' : "") + "</li>";
+          }).join("") + "</ul>" +
+          "<p>あなたの解答: " + (r.sel.length ? r.sel.map(lab).join("・") : "未解答") + "　正解: " + answerSet(q).map(lab).join("・") + "</p>" +
+          (q.explanation ? '<div class="expl"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") +
           "</details>";
       }).join("") + "</div></section>";
 
     document.getElementById("onlyWrong").onchange = function (ev) {
       app.querySelector(".answers").classList.toggle("only-wrong", ev.target.checked);
     };
-    document.getElementById("retryAll").onclick = function () { startExam(s.g, s.e, s.y, s.data, s.opts); };
-    bindResultNotes();
-    function bindResultNotes() {
-      app.querySelectorAll("[data-note]").forEach(function (b, k) {
-        b.onclick = function () {
-          toggleNote(results[k].item.ref, results[k].item.q);
-          b.outerHTML = noteBtnHtml(results[k].item.ref);
-          bindResultNotes();
-        };
+    const om = document.getElementById("onlyMarked");
+    if (om) om.onchange = function (ev) { app.querySelector(".answers").classList.toggle("only-marked", ev.target.checked); };
+    // 「記録する」ボタン（1 問ずつ）と「間違えた問題をすべて記録」
+    function drawSaved() {
+      const list = loadSaved(ekey);
+      let n = 0;
+      app.querySelectorAll("[data-save]").forEach(function (b) {
+        const on = savedIndex(list, refOf(results[Number(b.dataset.save)])) >= 0;
+        if (on) n++;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", on);
+        b.textContent = on ? "★ 記録済み（解除）" : "☆ 記録する";
       });
+      const wrongs = results.filter(function (r) { return !r.ok; });
+      const unsaved = wrongs.filter(function (r) { return savedIndex(list, refOf(r)) < 0; }).length;
+      document.getElementById("saveSum").textContent = "この結果から記録した問題: " + n + " 問（「" + s.e.name + "」全体で " + list.length + " 問）";
+      const all = document.getElementById("saveWrongAll");
+      if (all) {
+        all.disabled = !unsaved;
+        all.textContent = unsaved ? "間違えた問題をすべて記録（" + unsaved + " 問）" : "間違えた問題はすべて記録済み";
+      }
     }
-    const ro = document.getElementById("removeOk");
-    if (ro) ro.onclick = function () {
-      const n = loadNotes();
-      results.forEach(function (r) { if (r.ok) delete n[noteId(r.item.ref)]; });
-      saveNotes(n);
-      app.querySelectorAll("[data-note]").forEach(function (b, k) { b.outerHTML = noteBtnHtml(results[k].item.ref); });
-      bindResultNotes();
-      ro.disabled = true; ro.textContent = "正解した問題を外しました";
+    app.querySelectorAll("[data-save]").forEach(function (b) {
+      b.onclick = function () {
+        const ref = refOf(results[Number(b.dataset.save)]);
+        setSaved(ekey, [ref], savedIndex(loadSaved(ekey), ref) < 0);
+        drawSaved();
+      };
+    });
+    const swa = document.getElementById("saveWrongAll");
+    if (swa) swa.onclick = function () {
+      setSaved(ekey, results.filter(function (r) { return !r.ok; }).map(refOf), true);
+      drawSaved();
     };
+    drawSaved();
+    // 「記録した問題」を受けたときは URL が年度選択のままなので、押したら描き直す
+    document.getElementById("backYears").onclick = function (ev) {
+      if (location.hash === this.getAttribute("href")) { ev.preventDefault(); route(); }
+    };
+
+    document.getElementById("retryAll").onclick =function () { startExam(s.g, s.e, s.y, s.data, s.opts); };
     const rw = document.getElementById("retryWrong");
     if (rw) rw.onclick = function () {
       startExam(s.g, s.e, s.y, s.data, s.opts, results.filter(function (r) { return !r.ok; }).map(function (r) { return r.item.orig; }));
@@ -504,126 +837,34 @@
     window.scrollTo(0, 0);
   }
 
-  // ---------- 画面: 復習ノート ----------
-  const noteView = { title: "", category: "", sort: "added" };
-
-  function renderNotebook() {
-    topbarRight.innerHTML = "";
-    const notes = loadNotes();
-    const ids = Object.keys(notes);
-    if (!ids.length) {
-      app.innerHTML = breadcrumb([{ label: "ジャンル", href: "#/" }, { label: "復習ノート" }]) +
-        "<h1>復習ノート</h1>" +
-        '<p class="empty">まだ問題が登録されていません。<br>受験中や結果画面の「＋ 復習ノートに追加」で登録できます。' +
-        "<br>間違えた問題は採点時に自動で追加されます（開始画面のオプションで切り替え可）。</p>";
-      return;
-    }
-    app.innerHTML = "<h1>復習ノート</h1>" + '<p class="loading">読み込み中…</p>';
-    const files = ids.map(function (id) { return notes[id].file; }).filter(function (f, i, a) { return a.indexOf(f) === i; });
-    Promise.all(files.map(function (f) { return loadExamFile(f).catch(function () { return null; }); })).then(function () {
-      if (location.hash !== "#/notebook" || session) return;
-      drawNotebook();
-    });
-  }
-
-  function drawNotebook() {
-    const notes = loadNotes();
-    const all = Object.keys(notes).map(function (id) {
-      const n = notes[id], d = loaded[n.file];
-      const q = d && d.questions[n.index];
-      return { id: id, n: n, q: q };
-    });
-    const titles = all.map(function (x) { return x.n.title; }).filter(function (t, i, a) { return a.indexOf(t) === i; });
-    const cats = all.map(function (x) { return x.n.category || "その他"; }).filter(function (t, i, a) { return a.indexOf(t) === i; });
-    if (titles.indexOf(noteView.title) < 0) noteView.title = "";
-    if (cats.indexOf(noteView.category) < 0) noteView.category = "";
-    let list = all.filter(function (x) {
-      return (!noteView.title || x.n.title === noteView.title) && (!noteView.category || (x.n.category || "その他") === noteView.category);
-    });
-    list.sort(function (a, b) {
-      if (noteView.sort === "wrong") return (b.n.wrongCount || 0) - (a.n.wrongCount || 0) || (a.n.streak || 0) - (b.n.streak || 0);
-      if (noteView.sort === "exam") return a.n.title.localeCompare(b.n.title) || a.n.index - b.n.index;
-      return b.n.addedAt.localeCompare(a.n.addedAt);
-    });
-    const playable = list.filter(function (x) { return x.q; });
-    const opt = function (v, cur, label) { return '<option value="' + esc(v) + '"' + (v === cur ? " selected" : "") + ">" + esc(label) + "</option>"; };
-
-    app.innerHTML = breadcrumb([{ label: "ジャンル", href: "#/" }, { label: "復習ノート" }]) +
-      '<section class="notebook">' +
-      "<h1>復習ノート <small>" + all.length + " 問</small></h1>" +
-      '<div class="note-filters">' +
-      '<label>試験 <select id="nfTitle">' + opt("", noteView.title, "すべて") + titles.map(function (t) { return opt(t, noteView.title, t); }).join("") + "</select></label>" +
-      '<label>分野 <select id="nfCat">' + opt("", noteView.category, "すべて") + cats.map(function (t) { return opt(t, noteView.category, t); }).join("") + "</select></label>" +
-      '<label>並び順 <select id="nfSort">' + opt("added", noteView.sort, "追加が新しい順") + opt("wrong", noteView.sort, "間違えた回数が多い順") +
-      opt("exam", noteView.sort, "試験・問題番号順") + "</select></label></div>" +
-      '<div class="note-start">' +
-      '<label><input type="radio" name="nmode" value="practice" checked> 練習モード <small>（1問ごとに解説）</small></label>' +
-      '<label><input type="radio" name="nmode" value="exam"> 本番モード</label>' +
-      '<label><input type="checkbox" id="nShuffle" checked> 問題をシャッフル</label>' +
-      '<button class="btn primary" id="nStart"' + (playable.length ? "" : " disabled") + ">表示中の " + playable.length + " 問を解く</button></div>" +
-      '<div class="answers">' + list.map(function (x) {
-        const n = x.n, q = x.q;
-        const badges = '<span class="badge ' + (n.reason === "wrong" ? "ng" : "") + '">' + (n.reason === "wrong" ? "間違えた問題" : "手動で追加") + "</span>" +
-          (n.wrongCount ? '<span class="badge ng">不正解 ' + n.wrongCount + " 回</span>" : "") +
-          (n.streak ? '<span class="badge ok">連続正解 ' + n.streak + " 回</span>" : "");
-        const order = q ? q.choices.map(function (_, k) { return k; }) : [];
-        return '<details class="ans note-item" data-id="' + esc(x.id) + '">' +
-          "<summary>" + (n.category ? '<span class="tag">' + esc(n.category) + "</span> " : "") +
-          esc(n.title) + " 問" + (n.index + 1) + "　" + esc((q ? q.text : n.text).split("\n")[0].slice(0, 50)) +
-          '<span class="badges">' + badges + "</span></summary>" +
-          (q ? answerDetailHtml(q, order, null) : '<p class="error">問題データを読み込めませんでした（' + esc(n.file) + "）。</p>") +
-          '<label class="memo">メモ<textarea rows="2" placeholder="覚え方・間違えた理由など">' + esc(n.memo || "") + "</textarea></label>" +
-          '<div class="ans-tools"><button class="btn danger-outline" data-remove>ノートから外す</button></div>' +
-          "</details>";
-      }).join("") + "</div>" +
-      '<p class="note-foot"><button class="btn danger-outline" id="nClear">ノートを空にする</button></p></section>';
-
-    document.getElementById("nfTitle").onchange = function (ev) { noteView.title = ev.target.value; drawNotebook(); };
-    document.getElementById("nfCat").onchange = function (ev) { noteView.category = ev.target.value; drawNotebook(); };
-    document.getElementById("nfSort").onchange = function (ev) { noteView.sort = ev.target.value; drawNotebook(); };
-    app.querySelectorAll(".note-item").forEach(function (el) {
-      const id = el.dataset.id;
-      el.querySelector("textarea").oninput = function (ev) {
-        const all2 = loadNotes();
-        if (all2[id]) { all2[id].memo = ev.target.value; saveNotes(all2); }
-      };
-      el.querySelector("[data-remove]").onclick = function () {
-        const all2 = loadNotes(); delete all2[id]; saveNotes(all2);
-        Object.keys(all2).length ? drawNotebook() : renderNotebook();
-      };
-    });
-    document.getElementById("nClear").onclick = function () {
-      if (confirm("復習ノートの問題をすべて削除します。よろしいですか？")) { saveNotes({}); renderNotebook(); }
-    };
-    document.getElementById("nStart").onclick = function () {
-      startExam(null, null, null, {
-        title: "復習ノート", timeLimit: 0, passingRate: null,
-        questions: playable.map(function (x) { return x.q; }),
-        refs: playable.map(function (x) { return { file: x.n.file, index: x.n.index, title: x.n.title }; })
-      }, {
-        practice: document.querySelector('input[name="nmode"]:checked').value === "practice",
-        shuffleQ: document.getElementById("nShuffle").checked,
-        shuffleC: false, noTimer: true, autoNote: false
-      });
-    };
-  }
-
   // ---------- ルーティング ----------
+  function essayCtx() {
+    return { app: app, topbarRight: topbarRight, steps: steps, breadcrumb: breadcrumb };
+  }
+
   function route() {
+    if (window.AnswerMode && window.AnswerMode.isActive()) {
+      if (!confirm("中断しますか？（解答は破棄されます）")) { history.replaceState(null, "", window.AnswerMode.hash()); return; }
+      window.AnswerMode.leave();
+    }
+    if (window.EssayMode && window.EssayMode.isActive()) {
+      if (!confirm("受験を中断しますか？（解答は破棄されます）")) { history.replaceState(null, "", window.EssayMode.hash()); return; }
+      window.EssayMode.leave();
+    }
     if (session) {
       // 受験中に戻る操作をされた場合
       if (!confirm("受験を中断しますか？（解答は破棄されます）")) {
-        history.replaceState(null, "", session.notebook ? "#/notebook" : "#/" + [session.g.id, session.e.id, session.y.id].join("/"));
+        history.replaceState(null, "", "#/" + [session.g.id, session.e.id].concat(session.data.src ? [] : [session.y.id]).join("/"));
         return;
       }
       clearInterval(timerId); timerId = null; session = null; window.onbeforeunload = null;
-      document.body.classList.remove("in-exam");
+      closeModal(); Calc.close();
     }
+    document.body.classList.remove("in-cbt");
     const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-    window.scrollTo(0, 0);
-    if (parts[0] === "notebook") return renderNotebook();
     const g = findGenre(parts[0]), e = findExam(g, parts[1]), y = findYear(e, parts[2]);
     window.scrollTo(0, 0);
+    if (e && g.kind === "subject") return renderSubject(g, e);
     if (y) return renderStart(g, e, y);
     if (e) return renderYears(g, e);
     if (g) return renderExams(g);
@@ -632,11 +873,5 @@
 
   document.getElementById("brand").onclick = function (ev) { ev.preventDefault(); location.hash = "#/"; };
   window.addEventListener("hashchange", route);
-  // 現在と同じ URL へのリンク（例: 復習ノートの結果 → 復習ノート）は hashchange が起きないので再描画する
-  document.addEventListener("click", function (ev) {
-    const a = ev.target.closest && ev.target.closest('a[href^="#"]');
-    if (a && a.getAttribute("href") === location.hash && !session) { ev.preventDefault(); route(); }
-  });
-  updateNoteLink();
   route();
 })();
