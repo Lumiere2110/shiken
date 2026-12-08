@@ -4,7 +4,8 @@
 //   出力予測 … プログラムの実行結果を書く（match: "output"、行中の空白・タブの数は問わない）
 //   穴埋め   … 空欄【A】に入るコードを書く（match: "code"、空白は問わない）
 //   意味選択 … 指定した部分の意味を選ぶ（choices）
-//   コード記述 … 課題のプログラムをすべて書く（match: "ai"。自己採点か、Claude にコピペで採点してもらう）
+//   コード記述 … 課題のプログラムをすべて書く（match: "run"。書いたプログラムを実際に実行し、
+//               tests の入力で期待どおりに表示されれば正解。rules はプログラムの書き方の条件）
 // 値・文字列・選択肢の順番は解くたびに変わる。
 (function () {
   "use strict";
@@ -36,9 +37,12 @@
     const k = order.indexOf(0);
     return { format: F_CHOICE, text: text, code: code, choices: order.map(function (i) { return opts[i]; }), answer: labels[k], answerDisplay: labels[k] + "（" + opts[0] + "）", match: "set", explanation: expl };
   }
-  function CODE(text, model, expl) {
-    return { format: F_CODE, text: text, answer: model, match: "ai", multiline: true, explanation: expl };
+  // tests: [{ input: キーボードから入れる内容, expect: [表示に含まれる内容…], not: [表示されてはいけない内容], lines: 行のとおりに表示 }]
+  function CODE(text, model, expl, tests, rules) {
+    return { format: F_CODE, text: text, answer: model, match: "run", language: "c", tests: tests, rules: rules || [], multiline: true, explanation: expl };
   }
+  function T(input, expect, not) { return { input: input === "" ? "" : [].concat(input).join("\n") + "\n", expect: [].concat(expect), not: not ? [].concat(not) : [] }; }
+  const USE_ARRAY = { re: /\w\s*\[/, msg: "配列を使う" };
 
   const questions = [];
   // 形式（format）は種類ごとに 1 つ。科目ページで形式を選べるよう、登録時に 1 回作って調べておく
@@ -96,7 +100,8 @@
     const pairs = [["こんにちは", "さようなら"], ["おはよう", "またあした"], ["123", "C言語の練習"], ["Hello", "World"]];
     const p = pick(pairs);
     return CODE("画面に「" + p[0] + "」と表示して改行し、次の行に「" + p[1] + "」と表示して改行するプログラムを書け。",
-      prog(C`printf("` + p[0] + C`\n");` + "\n" + C`printf("` + p[1] + C`\n");`), "printf で 1 行ずつ表示し、行の終わりに \\n を付ける。");
+      prog(C`printf("` + p[0] + C`\n");` + "\n" + C`printf("` + p[1] + C`\n");`), "printf で 1 行ずつ表示し、行の終わりに \\n を付ける。",
+      [{ input: "", expect: [p[0], p[1]], lines: true }]);
   });
 
   // =============================================================
@@ -130,10 +135,13 @@
   });
   add(CAT2, "入力した値を表示するプログラム", function () {
     const k = rint(0, 1);
+    const ages = [rint(10, 40), rint(41, 90)], dn = [rint(2, 50), rint(51, 999), rint(1, 30)];
     if (k === 0) return CODE("「あなたは何歳ですか？」と表示し、キーボードから整数（年齢）を入力させて、「あなたは○歳です。」（○は入力した数）と表示するプログラムを書け。",
-      prog("int num;\n\n" + C`printf("あなたは何歳ですか？\n");` + "\n" + C`scanf_s("%d", &num);` + "\n" + C`printf("あなたは%d歳です。\n", num);`), "int の変数に scanf_s(\"%d\", &num) で読み込み、%d で表示する。");
+      prog("int num;\n\n" + C`printf("あなたは何歳ですか？\n");` + "\n" + C`scanf_s("%d", &num);` + "\n" + C`printf("あなたは%d歳です。\n", num);`), "int の変数に scanf_s(\"%d\", &num) で読み込み、%d で表示する。",
+      [T(ages[0], "あなたは" + ages[0] + "歳です。"), T(ages[1], "あなたは" + ages[1] + "歳です。")]);
     return CODE("キーボードから整数を 1 つ入力させ、その数の 2 倍の値を表示するプログラムを書け。",
-      prog("int num;\n\n" + C`printf("整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &num);` + "\n" + C`printf("%d\n", num * 2);`), "読み込んだ値に 2 を掛けて %d で表示する。");
+      prog("int num;\n\n" + C`printf("整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &num);` + "\n" + C`printf("%d\n", num * 2);`), "読み込んだ値に 2 を掛けて %d で表示する。",
+      [T(dn[0], String(dn[0] * 2)), T(dn[1], String(dn[1] * 2)), T(-dn[2], String(-dn[2] * 2))]);
   });
 
   // =============================================================
@@ -181,11 +189,14 @@
   });
   add(CAT3, "計算するプログラム", function () {
     const k = rint(0, 1);
+    const hw = [rint(2, 20), rint(2, 20), 2 * rint(1, 10) + 1, 2 * rint(1, 10) + 1], sq = [rint(2, 30), rint(31, 99)];
     if (k === 0) return CODE("三角形の高さと底辺を整数でキーボードから入力させ、三角形の面積を小数（%f）で表示するプログラムを書け。",
       prog("int h, w;\n\n" + C`printf("三角形の高さを入力してください。\n");` + "\n" + C`scanf_s("%d", &h);` + "\n" + C`printf("三角形の底辺を入力してください。\n");` + "\n" + C`scanf_s("%d", &w);` + "\n" + C`printf("三角形の面積は%fです。\n", h * w / (double)2);`),
-      "面積 = 高さ × 底辺 ÷ 2。int どうしだと切り捨てられるので (double) を使う。");
+      "面積 = 高さ × 底辺 ÷ 2。int どうしだと切り捨てられるので (double) を使う。",
+      [T([hw[0], hw[1]], ff(hw[0] * hw[1] / 2)), T([hw[2], hw[3]], ff(hw[2] * hw[3] / 2))]);
     return CODE("正方形の辺の長さを整数でキーボードから入力させ、正方形の面積を表示するプログラムを書け。",
-      prog("int num;\n\n" + C`printf("正方形の辺の長さを入力してください。\n");` + "\n" + C`scanf_s("%d", &num);` + "\n" + C`printf("正方形の面積は%dです。\n", num * num);`), "面積 = 辺 × 辺。");
+      prog("int num;\n\n" + C`printf("正方形の辺の長さを入力してください。\n");` + "\n" + C`scanf_s("%d", &num);` + "\n" + C`printf("正方形の面積は%dです。\n", num * num);`), "面積 = 辺 × 辺。",
+      [T(sq[0], String(sq[0] * sq[0])), T(sq[1], String(sq[1] * sq[1]))]);
   });
 
   // =============================================================
@@ -239,12 +250,16 @@
   });
   add(CAT4, "条件分岐のプログラム", function () {
     const k = rint(0, 2);
+    const oe = [2 * rint(1, 49) + 1, 2 * rint(1, 49)], ab = [rint(1, 99), rint(51, 99), rint(1, 50)];
     if (k === 0) return CODE("キーボードから整数を入力させ、奇数なら「○は奇数です。」、偶数なら「○は偶数です。」（○は入力した数）と表示するプログラムを書け。",
-      prog("int num;\n\n" + C`printf("整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &num);` + "\nif (num % 2 == 1) {\n    " + C`printf("%dは奇数です。\n", num);` + "\n}\nelse {\n    " + C`printf("%dは偶数です。\n", num);` + "\n}"), "2 で割った余りで判定する（負の数は考えなくてよい）。");
+      prog("int num;\n\n" + C`printf("整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &num);` + "\nif (num % 2 == 1) {\n    " + C`printf("%dは奇数です。\n", num);` + "\n}\nelse {\n    " + C`printf("%dは偶数です。\n", num);` + "\n}"), "2 で割った余りで判定する（負の数は考えなくてよい）。",
+      [T(oe[0], oe[0] + "は奇数です。", "偶数"), T(oe[1], oe[1] + "は偶数です。", "奇数")]);
     if (k === 1) return CODE("キーボードから 0 から 10 までの整数を入力させ、範囲内なら「正解です。」、範囲外なら「間違いです。」と表示するプログラムを書け。",
-      prog("int res;\n\n" + C`printf("0から10までの整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &res);` + "\nif (res >= 0 && res <= 10) {\n    " + C`printf("正解です。\n");` + "\n}\nelse {\n    " + C`printf("間違いです。\n");` + "\n}"), "0 以上かつ 10 以下を && で書く。");
+      prog("int res;\n\n" + C`printf("0から10までの整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &res);` + "\nif (res >= 0 && res <= 10) {\n    " + C`printf("正解です。\n");` + "\n}\nelse {\n    " + C`printf("間違いです。\n");` + "\n}"), "0 以上かつ 10 以下を && で書く。",
+      [T(rint(1, 9), "正解です。", "間違い"), T(0, "正解です。", "間違い"), T(10, "正解です。", "間違い"), T(rint(11, 30), "間違いです。", "正解です。"), T(-rint(1, 5), "間違いです。", "正解です。")]);
     return CODE("キーボードから 2 つの整数を入力させ、同じなら「2つの数は同じ値です。」、違えば大きいほうの数を「大きいのは○です。」と表示するプログラムを書け。",
-      prog("int a, b;\n\n" + C`printf("2つの整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &a);` + "\n" + C`scanf_s("%d", &b);` + "\nif (a == b) {\n    " + C`printf("2つの数は同じ値です。\n");` + "\n}\nelse if (a > b) {\n    " + C`printf("大きいのは%dです。\n", a);` + "\n}\nelse {\n    " + C`printf("大きいのは%dです。\n", b);` + "\n}"), "等しいか、どちらが大きいかで 3 通りに分ける。");
+      prog("int a, b;\n\n" + C`printf("2つの整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &a);` + "\n" + C`scanf_s("%d", &b);` + "\nif (a == b) {\n    " + C`printf("2つの数は同じ値です。\n");` + "\n}\nelse if (a > b) {\n    " + C`printf("大きいのは%dです。\n", a);` + "\n}\nelse {\n    " + C`printf("大きいのは%dです。\n", b);` + "\n}"), "等しいか、どちらが大きいかで 3 通りに分ける。",
+      [T([ab[0], ab[0]], "2つの数は同じ値です。", "大きいのは"), T([ab[1], ab[2]], "大きいのは" + ab[1] + "です。", ["同じ値", "大きいのは" + ab[2]]), T([ab[2], ab[1]], "大きいのは" + ab[1] + "です。", ["同じ値", "大きいのは" + ab[2]])]);
   });
 
   // =============================================================
@@ -302,12 +317,16 @@
   });
   add(CAT5, "繰り返しのプログラム", function () {
     const k = rint(0, 2);
+    const sn = [rint(5, 20), rint(50, 100)], pr = [pick([7, 13, 29, 31, 53, 97]), pick([9, 15, 21, 49, 51, 91])], sc = [rint(1, 100), rint(1, 100), rint(1, 100)];
     if (k === 0) return CODE("キーボードから正の整数 n を入力させ、1 から n までの合計を表示するプログラムを書け。",
-      prog("int n, i, sum = 0;\n\n" + C`printf("正の整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &n);` + "\nfor (i = 1; i <= n; i++) {\n    sum += i;\n}\n" + C`printf("合計は%dです。\n", sum);`), "for 文で 1 から n まで足していく。");
+      prog("int n, i, sum = 0;\n\n" + C`printf("正の整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &n);` + "\nfor (i = 1; i <= n; i++) {\n    sum += i;\n}\n" + C`printf("合計は%dです。\n", sum);`), "for 文で 1 から n まで足していく。",
+      [T(sn[0], String(sn[0] * (sn[0] + 1) / 2)), T(sn[1], String(sn[1] * (sn[1] + 1) / 2)), T(1, "1")]);
     if (k === 1) return CODE("キーボードから 2 以上の整数を入力させ、素数なら「○は素数です。」、そうでなければ「○は素数ではありません。」と表示するプログラムを書け。",
-      prog("int num, i;\n\n" + C`printf("2以上の整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &num);` + "\nfor (i = 2; i < num; i++) {\n    if (num % i == 0) {\n        break;\n    }\n}\nif (i == num) {\n    " + C`printf("%dは素数です。\n", num);` + "\n}\nelse {\n    " + C`printf("%dは素数ではありません。\n", num);` + "\n}"), "2 から num-1 で割り切れるか調べ、割り切れたら break。");
+      prog("int num, i;\n\n" + C`printf("2以上の整数を入力してください。\n");` + "\n" + C`scanf_s("%d", &num);` + "\nfor (i = 2; i < num; i++) {\n    if (num % i == 0) {\n        break;\n    }\n}\nif (i == num) {\n    " + C`printf("%dは素数です。\n", num);` + "\n}\nelse {\n    " + C`printf("%dは素数ではありません。\n", num);` + "\n}"), "2 から num-1 で割り切れるか調べ、割り切れたら break。",
+      [T(pr[0], pr[0] + "は素数です。", "ではありません"), T(pr[1], pr[1] + "は素数ではありません。", pr[1] + "は素数です。"), T(2, "2は素数です。", "ではありません")]);
     return CODE("テストの点数を 0 が入力されるまで何回でも入力させ、その合計点を表示するプログラムを書け（do-while 文を使うこと）。",
-      prog("int num, sum;\n\nnum = 0;\nsum = 0;\n" + C`printf("テストの点数を入力してください。(0で終了)\n");` + "\ndo {\n    " + C`scanf_s("%d", &num);` + "\n    sum += num;\n} while (num != 0);\n" + C`printf("テストの合計点は%dです。\n", sum);`), "do { 読み込む; 足す; } while (num != 0);");
+      prog("int num, sum;\n\nnum = 0;\nsum = 0;\n" + C`printf("テストの点数を入力してください。(0で終了)\n");` + "\ndo {\n    " + C`scanf_s("%d", &num);` + "\n    sum += num;\n} while (num != 0);\n" + C`printf("テストの合計点は%dです。\n", sum);`), "do { 読み込む; 足す; } while (num != 0);",
+      [T(sc.concat([0]), String(sc.reduce(function (x, y) { return x + y; }, 0))), T([0], "0")], [{ re: /\bdo\b[\s\S]*\bwhile\b/, msg: "do-while 文を使う" }]);
   });
 
   // =============================================================
@@ -352,9 +371,11 @@
   add(CAT6, "多重ループのプログラム", function () {
     const k = rint(0, 1);
     if (k === 0) return CODE("九九の表（1 の段から 9 の段まで、1 行に 1 つの段、数はタブで区切る）を表示するプログラムを書け。",
-      prog("int i, j;\n\nfor (i = 1; i <= 9; i++) {\n    for (j = 1; j <= 9; j++) {\n        " + C`printf("%d\t", i * j);` + "\n    }\n    " + C`printf("\n");` + "\n}"), "外側のループで段、内側のループで掛ける数を変える。");
+      prog("int i, j;\n\nfor (i = 1; i <= 9; i++) {\n    for (j = 1; j <= 9; j++) {\n        " + C`printf("%d\t", i * j);` + "\n    }\n    " + C`printf("\n");` + "\n}"), "外側のループで段、内側のループで掛ける数を変える。",
+      [T("", [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (i) { return [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (j) { return i * j; }).join(" "); }))]);
     return CODE("1 行目に *、2 行目に **、…、5 行目に ***** と表示するプログラムを、for 文を 2 重にして書け。",
-      prog("int i, j;\n\nfor (i = 1; i <= 5; i++) {\n    for (j = 1; j <= i; j++) {\n        " + C`printf("*");` + "\n    }\n    " + C`printf("\n");` + "\n}"), "i 行目に i 個の * を表示してから改行する。");
+      prog("int i, j;\n\nfor (i = 1; i <= 5; i++) {\n    for (j = 1; j <= i; j++) {\n        " + C`printf("*");` + "\n    }\n    " + C`printf("\n");` + "\n}"), "i 行目に i 個の * を表示してから改行する。",
+      [{ input: "", expect: ["*", "**", "***", "****", "*****"], lines: true }], [{ re: /\bfor\b[\s\S]*\bfor\b/, msg: "for 文を 2 重にする" }]);
   });
 
   // =============================================================
@@ -395,10 +416,14 @@
   });
   add(CAT7, "配列のプログラム", function () {
     const k = rint(0, 1);
+    const m5 = [arr5(), arr5()];
+    if (m5[1].reduce(function (x, y) { return x + y; }, 0) % 5 === 0) m5[1][0]++; // 平均が割り切れない例を必ず入れる
     if (k === 0) return CODE("#define NUM 5 で人数を決め、5 人のテストの点数をキーボードから配列に入力させて、最高点を表示するプログラムを書け。",
-      prog("int test[NUM];\nint max;\nint i;\n\n" + C`printf("テストの点数を入力してください。\n");` + "\nfor (i = 0; i < NUM; i++) {\n    " + C`scanf_s("%d", &test[i]);` + "\n}\nmax = test[0];\nfor (i = 0; i < NUM; i++) {\n    if (test[i] > max) {\n        max = test[i];\n    }\n}\n" + C`printf("最高点は%d点です。\n", max);`, "#define NUM 5"), "配列に読み込み、max を更新しながら最大値を探す。");
+      prog("int test[NUM];\nint max;\nint i;\n\n" + C`printf("テストの点数を入力してください。\n");` + "\nfor (i = 0; i < NUM; i++) {\n    " + C`scanf_s("%d", &test[i]);` + "\n}\nmax = test[0];\nfor (i = 0; i < NUM; i++) {\n    if (test[i] > max) {\n        max = test[i];\n    }\n}\n" + C`printf("最高点は%d点です。\n", max);`, "#define NUM 5"), "配列に読み込み、max を更新しながら最大値を探す。",
+      [T(m5[0], String(Math.max.apply(null, m5[0]))), T(m5[1], String(Math.max.apply(null, m5[1])))], [USE_ARRAY, { re: /#\s*define\s+NUM\s+5\b/, msg: "#define NUM 5 で人数を決める" }]);
     return CODE("5 人のテストの点数をキーボードから配列に入力させて、平均点を小数（%f）で表示するプログラムを書け。",
-      prog("int test[NUM];\nint sum = 0;\nint i;\n\n" + C`printf("テストの点数を入力してください。\n");` + "\nfor (i = 0; i < NUM; i++) {\n    " + C`scanf_s("%d", &test[i]);` + "\n    sum += test[i];\n}\n" + C`printf("平均点は%f点です。\n", sum / (double)NUM);`, "#define NUM 5"), "合計を (double) にしてから人数で割る。");
+      prog("int test[NUM];\nint sum = 0;\nint i;\n\n" + C`printf("テストの点数を入力してください。\n");` + "\nfor (i = 0; i < NUM; i++) {\n    " + C`scanf_s("%d", &test[i]);` + "\n    sum += test[i];\n}\n" + C`printf("平均点は%f点です。\n", sum / (double)NUM);`, "#define NUM 5"), "合計を (double) にしてから人数で割る。",
+      [T(m5[0], ff(m5[0].reduce(function (x, y) { return x + y; }, 0) / 5)), T(m5[1], ff(m5[1].reduce(function (x, y) { return x + y; }, 0) / 5))], [USE_ARRAY]);
   });
 
   // =============================================================
@@ -431,10 +456,13 @@
   });
   add(CAT8, "文字列のプログラム", function () {
     const k = rint(0, 1);
+    const ws = [pick(WORDS), pick(["apple", "data", "alpha", "kanagawa", "c"])];
     if (k === 0) return CODE("キーボードから文字列を入力させ、その文字列の長さを表示するプログラムを書け（strlen は使わず、'\\0' まで数えること）。",
-      prog("char str[100];\nint i;\n\n" + C`printf("文字列を入力してください。\n");` + "\n" + C`scanf_s("%s", str, 100);` + "\nfor (i = 0; str[i] != '\\0'; i++) {\n}\n" + C`printf("文字列の長さは%dです。\n", i);`), "'\\0' が出るまで i を増やす。");
+      prog("char str[100];\nint i;\n\n" + C`printf("文字列を入力してください。\n");` + "\n" + C`scanf_s("%s", str, 100);` + "\nfor (i = 0; str[i] != '\\0'; i++) {\n}\n" + C`printf("文字列の長さは%dです。\n", i);`), "'\\0' が出るまで i を増やす。",
+      [T(ws[0], String(ws[0].length)), T(ws[1], String(ws[1].length))], [{ re: /\bstrlen\b/, not: true, msg: "strlen は使わない" }]);
     return CODE("キーボードから文字列を入力させ、その中の a をすべて b に置きかえて表示するプログラムを書け。",
-      prog("char str[100];\nint i;\n\n" + C`printf("文字列を入力してください。\n");` + "\n" + C`scanf_s("%s", str, 100);` + "\nfor (i = 0; str[i] != '\\0'; i++) {\n    if (str[i] == 'a') {\n        str[i] = 'b';\n    }\n}\n" + C`printf("%sに置きかえました。\n", str);`), "1 文字ずつ調べ、'a' なら 'b' を代入する。");
+      prog("char str[100];\nint i;\n\n" + C`printf("文字列を入力してください。\n");` + "\n" + C`scanf_s("%s", str, 100);` + "\nfor (i = 0; str[i] != '\\0'; i++) {\n    if (str[i] == 'a') {\n        str[i] = 'b';\n    }\n}\n" + C`printf("%sに置きかえました。\n", str);`), "1 文字ずつ調べ、'a' なら 'b' を代入する。",
+      [T(ws[0], ws[0].split("a").join("b")), T(ws[1], ws[1].split("a").join("b"))]);
   });
 
   registerExam({
@@ -447,7 +475,8 @@
       "<b>出力予測</b>：表示される内容をそのまま書きます（改行も）。タブは空白 1 つで書いてかまいません。行の中の空白の数と行末の空白は問いませんが、行の始めの空白（図形の字下げ）は数えます。",
       "<b>穴埋め</b>：空欄【A】に入るコードだけを書きます。空白の有無は問いません。",
       "<b>意味選択</b>：選択肢のボタンを押して選びます。",
-      "<b>コード記述</b>：プログラムを最初からすべて書きます（Tab キーで字下げできます）。模範解答を見て自己採点するか、結果画面で採点用の文をコピーして Claude に貼り、返事を貼り戻すと採点されます。"
+      "<b>コード記述</b>：エディタにプログラムをすべて書きます（行番号・色分け・自動字下げ・括弧の自動補完つき。Tab / Shift+Tab で字下げ、Ctrl+/ でコメント）。「▶ 実行」で実際に動かして結果を確かめられます。",
+      "<b>コード記述の採点</b>：書いたプログラムを実際に実行し、問題に書かれた実行例の入力で、期待した内容が表示されれば正解です。入力をうながす文（「整数を入力してください。」など）は自由に表示してかまいません。コンパイルエラー・実行時エラー・無限ループは不正解です。scanf_s と scanf のどちらを使ってもかまいません。"
     ],
     questions: questions
   });

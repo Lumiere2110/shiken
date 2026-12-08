@@ -400,6 +400,7 @@
       return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(function (k) { return f(k) === a; });
     }
     if (q.match === "ai") return false; // AI 採点（gradeAI）の結果を使う
+    if (q.match === "run") return gradeRun(q, raw).ok; // プログラムを実際に実行して採点
     if (q.match === "set") {
       const a = canonSet(raw);
       if (a === null) return false;
@@ -429,6 +430,107 @@
       });
     });
   }
+
+  // ---------- プログラムを実際に実行して採点（match: "run"） ----------
+  // 問題データ:
+  //   language: "c"
+  //   tests: [{ input: "キーボードから入れる内容", expect: ["表示に含まれていればよい内容", …], not: ["表示されてはいけない内容"], lines: true }]
+  //     expect … 順番どおりに表示に含まれていれば正解（入力をうながす文などはあってもよい）
+  //              行中の空白・タブの数は問わない。数は前後に別の数字が続いていないこと（"14" は "114" や "14.5" には含まれない）
+  //     lines  … true なら expect の各行がこのとおりの行として続けて表示されること（図形など。行頭の空白も区別）
+  //   rules: [{ re: /正規表現/, msg: "条件の説明", not: true }] … プログラムの書き方の条件（not: true は「使ってはいけない」）
+  const RUNNERS = { c: function (code, stdin) { return window.CInterp.run(code, stdin); } };
+  function canRun(q) { return q.match === "run" && !!RUNNERS[q.language || "c"] && (q.language !== "c" || !!window.CInterp); }
+  function runProgram(q, code, stdin) { return RUNNERS[q.language || "c"](code, stdin); }
+  function normRunLine(l) {
+    const lead = l.match(/^ */)[0];
+    return lead + l.slice(lead.length).replace(/[ \t]+/g, " ").replace(/ +$/, "");
+  }
+  function normRunText(s) { return String(s || "").normalize("NFKC").replace(/\r/g, "").replace(/\t/g, " ").split("\n").map(normRunLine); }
+  // text の中で、pos 以降に item が（数の区切りを守って）現れる位置。なければ -1
+  function findItem(text, item, pos) {
+    const word = /[0-9A-Za-z]/;
+    for (let k = text.indexOf(item, pos); k >= 0; k = text.indexOf(item, k + 1)) {
+      const b = text[k - 1] || "", a = text[k + item.length] || "";
+      if (word.test(item[0]) && (word.test(b) || (/[0-9]/.test(item[0]) && (b === "." || b === "-")))) continue;
+      if (word.test(item[item.length - 1]) && (word.test(a) || (/[0-9]/.test(item[item.length - 1]) && a === "." && /[0-9]/.test(text[k + item.length + 1] || "")))) continue;
+      return k;
+    }
+    return -1;
+  }
+  function checkTest(t, out) {
+    const lines = normRunText(out);
+    if (t.lines) {
+      const want = t.expect.map(function (x) { return normRunLine(String(x).normalize("NFKC").replace(/\t/g, " ")); });
+      for (let k = 0; k + want.length <= lines.length; k++) {
+        if (want.every(function (w, j) { return lines[k + j] === w; })) return { ok: true };
+      }
+      return { ok: false, why: "表示が期待どおりの行になっていません" };
+    }
+    const text = lines.join("\n");
+    let pos = 0;
+    for (let j = 0; j < t.expect.length; j++) {
+      const item = normRunText(t.expect[j]).join("\n").trim();
+      const k = findItem(text, item, pos);
+      if (k < 0) return { ok: false, why: findItem(text, item, 0) >= 0 ? "「" + item + "」の表示の順番が違います" : "「" + item + "」が表示されていません" };
+      pos = k + item.length;
+    }
+    for (let j = 0; j < (t.not || []).length; j++) {
+      const item = normRunText(t.not[j]).join("\n").trim();
+      if (findItem(text, item, 0) >= 0) return { ok: false, why: "表示してはいけない「" + item + "」が表示されています" };
+    }
+    return { ok: true };
+  }
+  // すべてのテストを実行して採点（同じプログラムは結果を使い回す）
+  function gradeRun(q, code) {
+    code = String(code || "");
+    if (q._run && q._run.code === code) return q._run.res;
+    let res;
+    if (!code.trim()) res = { ok: false, empty: true, tests: [], rules: [] };
+    else if (!canRun(q)) res = { ok: false, unsupported: true, tests: [], rules: [] };
+    else {
+      const rules = (q.rules || []).map(function (r) {
+        const hit = r.re.test(code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, " "));
+        return { msg: r.msg, ok: r.not ? !hit : hit };
+      });
+      const tests = (q.tests || []).map(function (t) {
+        const r = runProgram(q, code, t.input || "");
+        const c = r.error ? { ok: false, why: r.error.kind === "compile" ? "コンパイルエラー" : r.error.kind === "limit" ? "途中で止めました" : "実行時エラー" } : checkTest(t, r.stdout);
+        return { t: t, r: r, ok: c.ok, why: c.why || "" };
+      });
+      res = { ok: tests.length > 0 && tests.every(function (x) { return x.ok; }) && rules.every(function (x) { return x.ok; }), tests: tests, rules: rules };
+    }
+    q._run = { code: code, res: res };
+    return res;
+  }
+  function consoleHtml(r) {
+    const kinds = { compile: "コンパイルエラー", runtime: "実行時エラー", limit: "停止" };
+    return esc(r.stdout) +
+      (r.error ? '<span class="con-err">' + (r.stdout && !/\n$/.test(r.stdout) ? "\n" : "") + "【" + kinds[r.error.kind] + "】" + (r.error.line ? r.error.line + " 行目: " : "") + esc(r.error.message) + "</span>"
+        : '<span class="con-info">' + (r.stdout && !/\n$/.test(r.stdout) ? "\n" : "") + "（プログラムが終了しました。終了コード " + r.exitCode + "）</span>");
+  }
+  function expectHtml(t) {
+    if (t.lines) return '表示がこのとおりになる（行頭の空白も含む）<pre class="code answer-pre">' + esc(t.expect.join("\n")) + "</pre>";
+    return "表示に " + t.expect.map(function (x) { return "<code>" + esc(x) + "</code>"; }).join(" → ") + " が" + (t.expect.length > 1 ? "この順に" : "") + "含まれる" +
+      ((t.not || []).length ? "（" + t.not.map(function (x) { return "<code>" + esc(x) + "</code>"; }).join("・") + " は表示しない）" : "");
+  }
+  function inputLabel(t) { return t.input ? "<code>" + esc(t.input.replace(/\n$/, "").replace(/\n/g, " ⏎ ")) + "</code>" : "（入力なし）"; }
+  function testsInfoHtml(q) {
+    return '<div class="run-tests"><b>採点に使う実行例</b>（プログラムを実際に実行し、すべての例で期待どおりに表示されれば正解）<ol>' +
+      q.tests.map(function (t) { return "<li>入力 " + inputLabel(t) + " → " + expectHtml(t) + "</li>"; }).join("") + "</ol>" +
+      ((q.rules || []).length ? '<p class="note">条件: ' + q.rules.map(function (r) { return esc(r.msg); }).join(" ／ ") + "</p>" : "") + "</div>";
+  }
+  function runReportHtml(res) {
+    if (res.empty) return '<p class="note">プログラムが書かれていません。</p>';
+    if (res.unsupported) return '<p class="note">この言語の実行には対応していません。</p>';
+    return '<table class="run-report"><thead><tr><th></th><th>入力</th><th>期待</th><th>あなたのプログラムの表示</th></tr></thead><tbody>' +
+      res.tests.map(function (x, k) {
+        return '<tr class="' + (x.ok ? "ok" : "ng") + '"><td class="mark">' + (x.ok ? "○" : "×") + "<br><small>例" + (k + 1) + "</small></td><td>" + inputLabel(x.t) + "</td><td>" + expectHtml(x.t) +
+          '</td><td><pre class="console small">' + consoleHtml(x.r) + "</pre>" + (x.ok ? "" : '<p class="note ng">' + esc(x.why) + "</p>") + "</td></tr>";
+      }).join("") + "</tbody></table>" +
+      res.rules.map(function (r) { return '<p class="note ' + (r.ok ? "" : "ng") + '">' + (r.ok ? "○" : "×") + " 条件: " + esc(r.msg) + "</p>"; }).join("");
+  }
+  const C_TEMPLATE = "#include <stdio.h>\n\nint main(void)\n{\n    \n\n    return 0;\n}\n";
 
   // ---------- 類題（数値を変えた問題）の生成 ----------
   // 問題データの書き方:
@@ -470,8 +572,8 @@
   //   registerExam({
   //     format: "answer",
   //     title: "微分・積分",
-  //     testCount: 10,      // 100 点満点テストの出題数（既定 10）
-  //     practiceCount: 5,   // 種類別練習の出題数（既定 5）
+  //     testCount: 10,      // 100 点満点テストの問題数の初期値（既定 10、画面で変えられる）
+  //     practiceCount: 5,   // 種類別練習の問題数の初期値（既定 5、画面で変えられる）
   //     timeLimit: 60,      // テストの制限時間（分、省略でなし）
   //     match: "exact",     // 全問を言葉で判定する科目（中国語など）
   //     questions: [{ category: "微分", type: "多項式の微分", generate: ... }, ...]
@@ -514,7 +616,8 @@
   function renderSubject(c, g, e, data) {
     ctx = c;
     ctx.topbarRight.innerHTML = "";
-    const testN = Math.min(data.testCount || 10, data.questions.length);
+    const counts = loadCounts(g, e);
+    const testN = counts.test || data.testCount || 10;
     const hist = loadHist();
     const recs = hist[historyKey(g, e, "test")] || [];
     const best = recs.length ? Math.max.apply(null, recs.map(function (r) { return r.rate; })) : null;
@@ -528,20 +631,22 @@
     const custom = formats.length ? '<h2>分野と形式を選んで練習</h2><div class="subject-test custom">' +
       '<label>分野 <select id="cuCat"><option value="">すべての分野</option>' + cats.map(function (c) { return "<option>" + esc(c.name) + "</option>"; }).join("") + "</select></label> " +
       '<label>形式 <select id="cuFmt"><option value="">すべての形式</option>' + formats.map(function (f) { return "<option>" + esc(f) + "</option>"; }).join("") + "</select></label> " +
-      '<label>問題数 <select id="cuN"><option>5</option><option selected>10</option><option>20</option></select></label>' +
+      '<label>問題数 <input type="number" id="cuN" class="count-input" min="1" max="' + MAX_COUNT + '" step="1" inputmode="numeric" value="' + (counts.custom || 10) + '"> 問</label>' +
       '<p class="note">1 問ごとに答え合わせできます。数値やプログラムは解くたびに変わります。</p>' +
       '<button class="btn primary" id="cuBtn">練習を始める</button> <span class="note" id="cuMsg"></span></div>' : "";
     let ti = 0;
     ctx.app.innerHTML = ctx.breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name, href: "#/" + g.id }, { label: e.name }]) +
       '<section class="start"><h1>' + esc(data.title || e.name) + "</h1>" +
       '<div class="subject-test"><h2>' + (formats.length ? "総合問題（100 点満点）" : "100 点満点テスト") + "</h2>" +
-      "<p>" + (formats.length ? "すべての分野から、いろいろな形式で" : "全 " + data.questions.length + " 種類の問題から") + "ランダムに " + testN + " 問（各 " + fmtPts(100 / testN) + " 点）出題します。" +
+      "<p>" + (formats.length ? "すべての分野から、いろいろな形式で" : "全 " + data.questions.length + " 種類の問題から") + "ランダムに出題します（1 問あたり 100 ÷ 問題数 点）。" +
       (formats.length ? "" : "数値は解くたびに変わります。") + (data.timeLimit ? "制限時間 " + data.timeLimit + " 分。" : "") + "</p>" +
       (recs.length ? '<p class="note">受験 ' + recs.length + " 回 ・ 最高 " + best + " 点 ・ 前回 " + recs[recs.length - 1].rate + " 点</p>" : "") +
+      '<p><label>問題数 <input type="number" id="testN" class="count-input" min="1" max="' + MAX_COUNT + '" step="1" inputmode="numeric" value="' + testN + '"> 問</label> <span class="note" id="testPts">各 ' + fmtPts(100 / testN) + " 点</span></p>" +
       fmtChecks +
       (data.timeLimit ? '<label><input type="checkbox" id="optNoTimer"> 制限時間なし</label>' : "") +
       '<button class="btn primary big" id="testBtn">テストを開始する</button> <span class="note" id="testMsg"></span></div>' + custom +
-      '<h2>問題の種類別に練習</h2><p class="note">種類を選ぶと、その種類の問題を ' + (data.practiceCount || 5) + " 問（数値違いの類題）続けて解けます。1 問ごとに答え合わせできます。</p>" +
+      '<h2>問題の種類別に練習</h2><p class="note">種類を選ぶと、その種類の問題を続けて解けます（数値違いの類題）。1 問ごとに答え合わせできます。</p>' +
+      '<p><label>1 回の問題数 <input type="number" id="typeN" class="count-input" min="1" max="' + MAX_COUNT + '" step="1" inputmode="numeric" value="' + (counts.type || data.practiceCount || 5) + '"> 問</label></p>' +
       cats.map(function (cat) {
         return '<h3 class="cat-h">' + esc(cat.name) + '</h3><div class="list">' + cat.types.map(function (t) {
           const idx = ti++;
@@ -555,7 +660,22 @@
 
     const flat = [];
     cats.forEach(function (cat) { cat.types.forEach(function (t) { flat.push(t); }); });
+    function readCount(id, msgId) {
+      const el = document.getElementById(id), n = Number(el.value);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_COUNT) {
+        const m = msgId && document.getElementById(msgId);
+        if (m) m.textContent = "問題数は 1〜" + MAX_COUNT + " の整数で入力してください。"; else alert("問題数は 1〜" + MAX_COUNT + " の整数で入力してください。");
+        el.focus();
+        return 0;
+      }
+      return n;
+    }
+    const tn = document.getElementById("testN");
+    tn.oninput = function () { const n = Number(tn.value); document.getElementById("testPts").textContent = Number.isInteger(n) && n >= 1 && n <= MAX_COUNT ? "各 " + fmtPts(100 / n) + " 点" : "1〜" + MAX_COUNT + " の整数"; };
     document.getElementById("testBtn").onclick = function () {
+      const nTest = readCount("testN", "testMsg");
+      if (!nTest) return;
+      saveCounts(g, e, { test: nTest });
       const nt = document.getElementById("optNoTimer");
       let src = data;
       if (formats.length) {
@@ -563,11 +683,15 @@
         if (!on.length) { document.getElementById("testMsg").textContent = "形式を 1 つ以上選んでください。"; return; }
         src = { questions: data.questions.filter(function (q) { return on.indexOf(q.format) >= 0; }) };
       }
-      start(g, e, data, { kind: "test", noTimer: !data.timeLimit || (nt && nt.checked) }, pickMixed(src.questions, testN));
+      const picked = pickMixed(src.questions, nTest);
+      if (!picked.length) { document.getElementById("testMsg").textContent = "出題できる問題がありません。"; return; }
+      start(g, e, data, { kind: "test", noTimer: !data.timeLimit || (nt && nt.checked) }, picked);
     };
     const cu = document.getElementById("cuBtn");
     if (cu) cu.onclick = function () {
-      const c = document.getElementById("cuCat").value, f = document.getElementById("cuFmt").value, n = Number(document.getElementById("cuN").value);
+      const c = document.getElementById("cuCat").value, f = document.getElementById("cuFmt").value, n = readCount("cuN", "cuMsg");
+      if (!n) return;
+      saveCounts(g, e, { custom: n });
       const pool = data.questions.filter(function (q) { return (!c || q.category === c) && (!f || q.format === f); });
       if (!pool.length) { document.getElementById("cuMsg").textContent = "この組み合わせの問題はありません。"; return; }
       start(g, e, data, { kind: "practice", type: (c || "全分野") + "・" + (f || "全形式"), noTimer: true }, pickMixed(pool, n));
@@ -576,12 +700,25 @@
       a.onclick = function (ev) {
         ev.preventDefault();
         const t = flat[Number(a.dataset.type)];
-        start(g, e, data, { kind: "practice", type: t.name, noTimer: true }, pickPractice(t.qs, data.practiceCount || 5));
+        const n = readCount("typeN");
+        if (!n) return;
+        saveCounts(g, e, { type: n });
+        start(g, e, data, { kind: "practice", type: t.name, noTimer: true }, pickPractice(t.qs, n));
       };
     });
     typeset(ctx.app);
   }
   function fmtPts(x) { return Math.round(x * 10) / 10; }
+  // 問題数（入力した値を科目ごとに覚えておく）
+  const MAX_COUNT = 100, COUNT_KEY = "shiken-qcount-v1";
+  function loadCounts(g, e) { try { return (JSON.parse(localStorage.getItem(COUNT_KEY) || "{}"))[g.id + "/" + e.id] || {}; } catch (err) { return {}; } }
+  function saveCounts(g, e, v) {
+    try {
+      const all = JSON.parse(localStorage.getItem(COUNT_KEY) || "{}"), k = g.id + "/" + e.id;
+      all[k] = Object.assign(all[k] || {}, v);
+      localStorage.setItem(COUNT_KEY, JSON.stringify(all));
+    } catch (err) { /* 保存できない環境では無視 */ }
+  }
 
   // テスト: カテゴリが偏らないよう、カテゴリを順番に回しながらランダムに選ぶ
   function pickTest(data, n) {
@@ -641,7 +778,7 @@
   function start(g, e, data, opts, picked) {
     session = {
       g: g, e: e, data: data, opts: opts, picked: picked,
-      qs: picked.map(function (q) { return materialize(Object.assign({ match: data.match }, q)); }),
+      qs: picked.map(function (q) { return materialize(Object.assign({ match: data.match, language: data.language }, q)); }),
       cur: 0, start: Date.now(), limit: opts.noTimer || !data.timeLimit ? 0 : data.timeLimit * 60, finished: false
     };
     session.answers = session.qs.map(function () { return ""; });
@@ -649,6 +786,8 @@
     session.rewritten = session.qs.map(function () { return null; }); // 「回答を書き換え」で表示した答え
     session.manual = session.qs.map(function () { return null; });    // プログラムを書く問題の採点（true/false、未採点は null）
     session.reasons = session.qs.map(function () { return ""; });     // Claude の採点理由
+    session.stdin = session.qs.map(function (q) { return q.tests && q.tests[0] ? q.tests[0].input || "" : ""; }); // 「実行」で使う入力
+    session.runOut = session.qs.map(function () { return null; });    // 「実行」の結果
     window.onbeforeunload = function () { return "解答中です。"; };
     renderQuestion();
     if (timerId) clearInterval(timerId);
@@ -675,13 +814,25 @@
   const CH_LABELS = ["a", "b", "c", "d", "e", "f"];
   function codeHtml(q) {
     if (!q.code) return "";
+    if (q.language === "c" && window.CodeEditor) return '<pre class="code hl">' + window.CodeEditor.highlight(q.code).replace(/【([A-Zア-ン])】/g, '<span class="blank">$1</span>') + "</pre>";
     return '<pre class="code">' + esc(q.code).replace(/【([A-Zア-ン])】/g, '<span class="blank">$1</span>') + "</pre>";
   }
   function isLong(q) { return !!q.multiline; }
-  function answerBlock(text, long) {
+  function answerBlock(text, long, lang) {
+    if (long && lang === "c" && window.CodeEditor) return '<pre class="code answer-pre hl">' + window.CodeEditor.highlight(text) + "</pre>";
     return long ? '<pre class="code answer-pre">' + esc(text) + "</pre>" : '<span class="math">' + esc(text) + "</span>";
   }
   function answerFieldHtml(s, i, q, checked) {
+    if (q.match === "run") {
+      return testsInfoHtml(q) +
+        '<div class="answer-label">プログラム <span class="note">（' + (checked ? "答え合わせ済み" : "Tab で字下げ、Ctrl+/ でコメント。下の「▶ 実行」で動かせます") + "）</span></div>" +
+        '<div id="codeEd"></div>' +
+        '<div class="run-panel"><label class="run-stdin">キーボードからの入力（実行するときに使う。複数あるときは改行か空白で区切る）' +
+        '<textarea id="runStdin" class="essay-input code-input" rows="' + Math.min(6, Math.max(2, s.stdin[i].split("\n").length)) + '" spellcheck="false" autocomplete="off">' + esc(s.stdin[i]) + "</textarea></label>" +
+        '<div class="actions"><button type="button" class="btn primary" id="runBtn">▶ 実行</button>' +
+        (q.tests && q.tests.length > 1 ? q.tests.map(function (t, k) { return '<button type="button" class="btn small" data-ex="' + k + '">例' + (k + 1) + "の入力</button>"; }).join("") : "") + "</div>" +
+        '<div class="console-label">実行結果</div><pre class="console" id="runOut">' + (s.runOut[i] || '<span class="con-info">「▶ 実行」を押すと、ここに表示されます。</span>') + "</pre></div>";
+    }
     if (q.choices) {
       return '<div class="choice-list">' + q.choices.map(function (c, k) {
         const lab = CH_LABELS[k], on = s.answers[i] === lab;
@@ -700,6 +851,7 @@
   function judgeAt(s, k) {
     const q = s.qs[k];
     if (q.match === "ai") return s.manual[k] === true;
+    if (q.match === "run") return gradeRun(q, s.answers[k]).ok;
     return judge(q, s.answers[k]);
   }
 
@@ -710,7 +862,12 @@
     const ai = q.match === "ai";
     ctx.topbarRight.innerHTML = '<span class="timer" id="timer"></span><button class="btn danger" id="finishBtn">終了して採点</button>';
     let fb = "";
-    if (checked && ai) {
+    if (checked && q.match === "run") {
+      const res = gradeRun(q, s.answers[i]);
+      fb = '<div class="feedback ' + (res.ok ? "ok" : "ng") + '"><b>' + (res.ok ? "○ 正解（すべての実行例で期待どおりに動きました）" : "× 不正解") + "</b>" + runReportHtml(res) +
+        "<p><b>模範解答（例）</b></p>" + answerBlock(displayAnswer(q), true, q.language) +
+        (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") + "</div>";
+    } else if (checked && ai) {
       fb = '<div class="feedback"><b>模範解答（例）</b>' + answerBlock(displayAnswer(q), true) +
         (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") +
         '<p class="note">プログラムの書き方は 1 通りではありません。模範解答と見比べて、自分のプログラムが課題どおりに動くか判定してください（結果画面では Claude にまとめて採点してもらうこともできます）。</p>' +
@@ -732,11 +889,13 @@
       (checked || plain ? "" : rewriteHtml(s, i) + (useKeyboard(s) ? keyboardHtml(s) : "")) +
       fb +
       '<div class="qnav"><button class="btn" id="prevBtn"' + (i === 0 ? " disabled" : "") + ">‹ 前へ</button>" +
-      (practice && !checked ? '<button class="btn" id="checkBtn">' + (ai ? "模範解答を見て自己採点" : "答え合わせ") + "</button>" : "") +
+      (practice && !checked ? '<button class="btn" id="checkBtn">' + (ai ? "模範解答を見て自己採点" : q.match === "run" ? "実行して答え合わせ" : "答え合わせ") + "</button>" : "") +
       (i < s.qs.length - 1 ? '<button class="btn primary" id="nextBtn">次へ ›</button>' : '<button class="btn primary" id="endBtn">終了して採点</button>') +
       "</div></section></div>";
 
     const inp = document.getElementById("ansInput");
+    if (q.match === "run") bindRun(s, i, q, checked);
+    if (inp) {
     function changed() { s.answers[i] = inp.value; inp.dispatchEvent(new Event("input")); }
     inp.oninput = function () { s.answers[i] = inp.value; };
     if (!plain) { bindKeyboard(inp, changed); bindRewrite(s, i, inp); }
@@ -762,6 +921,7 @@
       b.onclick = function () { s.manual[i] = b.dataset.self === "1"; renderQuestion(); };
     });
     if (!checked && !q.choices) inp.focus();
+    }
     ctx.app.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function () { go(Number(b.dataset.go)); }; });
     document.getElementById("prevBtn").onclick = function () { go(i - 1); };
     const nb = document.getElementById("nextBtn"); if (nb) nb.onclick = function () { go(i + 1); };
@@ -770,6 +930,43 @@
     document.getElementById("finishBtn").onclick = confirmFinish;
     typeset(ctx.app);
     tick();
+  }
+
+  // ---------- プログラムを書く問題のエディタと「実行」 ----------
+  function bindRun(s, i, q, checked) {
+    const box = document.getElementById("codeEd");
+    const tab = ctx.app.querySelector('[data-go="' + i + '"]');
+    const ed = window.CodeEditor ? window.CodeEditor.create(box, {
+      value: s.answers[i] || (q.language === "c" ? C_TEMPLATE : ""),
+      readOnly: checked,
+      onChange: function (v) { s.answers[i] = v; if (tab) tab.classList.toggle("done", !!v.trim()); }
+    }) : null;
+    if (!ed) box.innerHTML = '<p class="note">エディタを読み込めませんでした。</p>';
+    const stdin = document.getElementById("runStdin"), out = document.getElementById("runOut");
+    stdin.oninput = function () { s.stdin[i] = stdin.value; };
+    ctx.app.querySelectorAll("[data-ex]").forEach(function (b) {
+      b.onclick = function () {
+        stdin.value = s.stdin[i] = q.tests[Number(b.dataset.ex)].input || "";
+        stdin.rows = Math.min(6, Math.max(2, stdin.value.split("\n").length));
+      };
+    });
+    document.getElementById("runBtn").onclick = function () {
+      const code = ed ? ed.getValue() : s.answers[i];
+      if (!canRun(q)) { out.innerHTML = '<span class="con-err">この言語の実行には対応していません。</span>'; return; }
+      let input = stdin.value;
+      if (input && !/\n$/.test(input)) input += "\n"; // 最後の Enter を補う
+      out.innerHTML = '<span class="con-info">実行中…</span>';
+      setTimeout(function () { // 「実行中…」を表示してから実行する
+        const r = runProgram(q, code, input);
+        s.runOut[i] = consoleHtml(r);
+        out.innerHTML = s.runOut[i];
+        out.classList.toggle("has-err", !!r.error);
+      }, 10);
+    };
+    if (ed && !checked && !s.answers[i]) setTimeout(function () { // ひな形の main の中にカーソルを置く
+      const ta = ed.textarea, p = C_TEMPLATE.indexOf("    \n") + 4;
+      if (q.language === "c") { ta.focus(); ta.setSelectionRange(p, p); }
+    }, 0);
   }
 
   // ---------- 数式キーボード（数学・物理学） ----------
@@ -932,6 +1129,7 @@
     const results = s.qs.map(function (q, k) {
       const ok = judgeAt(s, k);
       const pending = q.match === "ai" && s.manual[k] === null && !!s.answers[k].trim();
+      if (q.match === "run") gradeRun(q, s.answers[k]);
       return { q: q, src: s.picked[k], ans: s.answers[k].trim(), ok: ok, pending: pending, pts: 100 * w[k] / wsum };
     });
     const correct = results.filter(function (r) { return r.ok; }).length;
@@ -968,14 +1166,16 @@
       '<div class="answers">' + results.map(function (r, k) {
         const long = isLong(r.q), ai = r.q.match === "ai";
         const mark = r.pending ? "？" : r.ok ? "○" : "×";
-        const mine = !r.ans ? "未解答" : r.q.choices ? esc(r.ans) + "（" + esc(r.q.choices[CH_LABELS.indexOf(r.ans)] || "") + "）" : long ? answerBlock(r.ans, true) : "<code>" + esc(r.ans) + "</code>";
+        const run = r.q.match === "run";
+        const mine = !r.ans ? "未解答" : r.q.choices ? esc(r.ans) + "（" + esc(r.q.choices[CH_LABELS.indexOf(r.ans)] || "") + "）" : long ? answerBlock(r.ans, true, r.q.language) : "<code>" + esc(r.ans) + "</code>";
         return '<details class="ans ' + (r.pending ? "pending" : r.ok ? "ok" : "ng") + '"' + (r.ok ? "" : " open") + '><summary><span class="mark">' + mark + "</span> 問" + (k + 1) +
           (r.q.type || r.q.category ? "　" + esc(r.q.type || r.q.category) : "") + (r.q.format ? "　［" + esc(r.q.format) + "］" : "") +
           (isTest ? "　" + (r.ok ? fmtPts(r.pts) : 0) + " / " + fmtPts(r.pts) + " 点" : "") + (r.pending ? "　未採点" : "") + "</summary>" +
           '<div class="qtext math">' + nl2br(r.q.text) + "</div>" + codeHtml(r.q) + figuresHtml(r.q) +
           "<div>あなたの答え: " + mine + "</div>" +
           (r.ans && useKeyboard(s) && !long && !r.q.choices ? '<div class="rewrite-out small" data-rend="' + k + '"></div>' : "") +
-          "<div>" + (ai ? "模範解答（例）" : "正解") + ": " + answerBlock(displayAnswer(r.q), long) + "</div>" +
+          (run && r.ans ? '<div class="run-result"><b>実行して採点した結果</b>' + runReportHtml(gradeRun(r.q, s.answers[k])) + "</div>" : "") +
+          "<div>" + (ai || run ? "模範解答（例）" : "正解") + ": " + answerBlock(displayAnswer(r.q), long, r.q.language) + "</div>" +
           (ai && s.reasons[k] ? '<p class="note">Claude の判定理由: ' + esc(s.reasons[k]) + "</p>" : "") +
           (ai && r.ans ? '<div class="actions"><button class="btn' + (s.manual[k] === true ? " primary" : "") + '" data-rself="' + k + '" data-v="1">○ 正しく動く</button><button class="btn' + (s.manual[k] === false ? " primary" : "") + '" data-rself="' + k + '" data-v="0">× 動かない・違う</button></div>' : "") +
           (r.q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(r.q.explanation) + "</p></div>" : "") + "</details>";
@@ -1011,5 +1211,5 @@
     window.scrollTo(0, 0);
   }
 
-  window.AnswerMode = { _normalize: normalize, _parse: parse, renderSubject: renderSubject, isActive: isActive, leave: leave, hash: hash, judge: judge, materialize: materialize };
+  window.AnswerMode = { _normalize: normalize, _parse: parse, _gradeRun: gradeRun, renderSubject: renderSubject, isActive: isActive, leave: leave, hash: hash, judge: judge, materialize: materialize };
 })();
