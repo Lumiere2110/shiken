@@ -24,7 +24,7 @@
     return new Promise(function (resolve, reject) {
       const s = document.createElement("script");
       pendingRegister = function (data) { loaded[file] = data; };
-      s.src = file;
+      s.src = file + "?v=20261209e";
       s.onload = function () {
         pendingRegister = null;
         loaded[file] ? resolve(loaded[file]) : reject(new Error("registerExam が呼ばれませんでした: " + file));
