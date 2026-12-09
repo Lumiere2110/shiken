@@ -305,7 +305,8 @@
     session = {
       g: g, e: e, y: y, data: data,
       qs: data.questions.filter(function (q) { return nos.indexOf(q.no) >= 0; }),
-      answers: {}, cur: 0, start: Date.now(), limit: noTimer ? 0 : data.timeLimit * 60, finished: false
+      answers: {}, cur: 0, start: Date.now(), limit: noTimer ? 0 : data.timeLimit * 60, finished: false,
+      sid: window.ShikenStats.newSid() // 苦手分析の記録 ID（採点し直したら置き換える）
     };
     session.qs.forEach(function (q) { session.answers[q.no] = {}; });
     window.onbeforeunload = function () { return "受験中です。"; };
@@ -432,9 +433,11 @@
     const saved = lsGet(MODEL_STORE) || LOCAL_MODELS[0].id;
     ctx.app.innerHTML = '<section class="result">' +
       (s.timeUp ? '<p class="timeup">制限時間になったため、解答を締め切りました。</p>' : "") +
-      "<h1>採点</h1><p>選択式・空欄・字数超過はこのサイトで採点済みです。残りの記述式 " + n + " 設問を、次のどちらかの方法で採点します。どちらも料金はかかりません。</p>" +
+      "<h1>採点</h1><p>選択式・空欄・字数超過はこのサイトで採点済みです。残りの記述式 " + n + " 設問を、次のいずれかの方法で採点します。どれも料金はかかりません。</p>" +
 
-      '<div class="grade-card"><h2>A. Claude で採点 <small class="tag">おすすめ</small></h2>' +
+      window.ShikenGemini.cardHtml("gmEssay", { title: "Gemini で自動採点", desc: "IPA の解答例・採点講評をもとに、Claude と同じ採点基準で Gemini が自動採点します（コピペ不要）。" }) +
+
+      '<div class="grade-card"><h2>A. Claude で採点（コピペ方式） <small class="tag">高精度</small></h2>' +
       "<ol class=\"grade-steps\"><li>「採点用の文をコピー」を押す</li>" +
       '<li><a href="https://claude.ai/new" target="_blank" rel="noopener">Claude</a>（Web・アプリのどちらでも可）の新しいチャットに貼り付けて送信する</li>' +
       "<li>返ってきた返事を<b>全部</b>コピーして、下の欄に貼り付けて「採点結果を読み込む」を押す</li></ol>" +
@@ -461,6 +464,14 @@
         msg.textContent = "自動でコピーできませんでした。表示した文を選択してコピーしてください。";
       });
     };
+    window.ShikenGemini.bindCard("gmEssay", async function () {
+      const reply = await window.ShikenGemini.ask(prompt);
+      let results;
+      try { results = parseReply(s, reply); } catch (e) { throw new Error("Gemini の返事を読み取れませんでした（" + e.message + "）。もう一度試すか、Claude で採点してください。"); }
+      s.results = results;
+      s.method = "gemini"; s.geminiModel = window.ShikenGemini.model();
+      renderResult();
+    });
     document.getElementById("loadReply").onclick = function () {
       const err = document.getElementById("replyErr");
       try {
@@ -488,6 +499,7 @@
   }
 
   function methodNote(s) {
+    if (s.method === "gemini") return "記述式の採点：Gemini（" + s.geminiModel + "）による自動採点。選択式・空欄・字数超過はこのサイトで採点。配点は IPA 非公表のため本サイトで設定したもの。AI の判定は参考値です（気になるときは「別の方法で採点し直す」から Claude でも採点できます）。";
     if (s.method === "claude") return "記述式の採点：Claude（コピペ方式）。選択式・空欄・字数超過はこのサイトで採点。配点は IPA 非公表のため本サイトで設定したもの。AI の判定は参考値です。";
     if (s.method === "local") return "記述式の採点：ブラウザ内 AI（" + s.localModel + "）による簡易チェック。要点ごとの はい／いいえ から点数を出した目安で、部分点の判断は不正確なことがあります。正確に採点したいときは「別の方法で採点し直す」から Claude で採点してください。";
     return "全設問をこのサイトで採点しました（選択式・空欄・字数超過・解答例と完全一致）。";
@@ -505,6 +517,12 @@
       (h[key] = h[key] || []).push({ date: new Date().toISOString(), correct: total, total: max, rate: rate });
       localStorage.setItem("shiken-history-v1", JSON.stringify(h));
     } catch (e) { /* 無視 */ }
+    // 苦手分析の記録：大問の分野ごとの得点率（採点し直したら置き換える）
+    window.ShikenStats.record(s.g.id + "/" + s.e.id, s.sid, "e", s.qs.map(function (q) {
+      let got = 0, mx = 0;
+      s.results[q.no].forEach(function (r) { got += r.score; mx += r.part.points; });
+      return { c: q.field, v: mx ? got / mx : null };
+    }));
 
     ctx.app.innerHTML = '<section class="result">' +
       (s.timeUp ? '<p class="timeup">制限時間になったため、解答を締め切って採点しました。</p>' : "") +
@@ -526,7 +544,7 @@
               "<p><b>あなたの解答：</b>" + (r.answer ? esc(r.answer) + (r.part.maxChars ? "（" + charCount(r.answer) + " 字）" : "") : "（空欄）") + "</p>" +
               "<p><b>解答例（IPA）：</b>" + esc(r.part.answer) + "</p>" +
               (r.reason ? '<div class="expl"><b>採点理由</b><p>' + nl2br(r.reason) + "</p>" +
-                (r.missing.length && s.method === "claude" ? "<p><b>不足・誤りの要点：</b>" + r.missing.map(esc).join("／") + "</p>" : "") + "</div>" : "") +
+                (r.missing.length && (s.method === "claude" || s.method === "gemini") ? "<p><b>不足・誤りの要点：</b>" + r.missing.map(esc).join("／") + "</p>" : "") + "</div>" : "") +
               "</details>";
           }).join("") + "</div>" +
           (q.comment ? '<details class="ans"><summary>出題趣旨・採点講評（IPA）</summary><p>' + nl2br(q.intent || "") + "</p><p>" + nl2br(q.comment) + "</p></details>" : "");

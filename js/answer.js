@@ -544,6 +544,7 @@
     let ti = 0;
     ctx.app.innerHTML = ctx.breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name, href: "#/" + g.id }, { label: e.name }]) +
       '<section class="start"><h1>' + esc(data.title || e.name) + "</h1>" +
+      window.ShikenStats.panelHtml(g.id + "/" + e.id, [{ mode: "a", practice: true }]) +
       savedBoxHtml(g, e, data) +
       '<div class="subject-test"><h2>' + (formats.length ? "総合問題（100 点満点）" : "100 点満点テスト") + "</h2>" +
       "<p>" + (formats.length ? "すべての分野から、いろいろな形式で" : "全 " + data.questions.length + " 種類の問題から") + "ランダムに " + testN + " 問（各 " + fmtPts(100 / testN) + " 点）出題します。" +
@@ -591,6 +592,16 @@
       };
     });
     bindSavedBox(g, e, data);
+    // 苦手分析: 分野を選んで練習（数値やプログラムは解くたびに変わる）
+    const sb = ctx.app.querySelector(".stats-box");
+    if (sb) window.ShikenStats.bindPanel(sb, g.id + "/" + e.id, {
+      onPractice: function (mode, cs) {
+        const pool = data.questions.filter(function (q) { return cs.indexOf(q.category || "その他") >= 0; });
+        if (!pool.length) { alert("この分野の問題が見つかりませんでした。"); return; }
+        start(g, e, data, { kind: "practice", type: "苦手分野（" + cs.join("・") + "）", noTimer: true }, pickMixed(pool, 10));
+      },
+      onClear: function () { renderSubject(ctx, g, e, data); }
+    });
     typeset(ctx.app);
   }
   function fmtPts(x) { return Math.round(x * 10) / 10; }
@@ -717,7 +728,8 @@
     session = {
       g: g, e: e, data: data, opts: opts, picked: picked,
       qs: picked.map(function (q) { return materialize(Object.assign({ match: data.match }, q)); }),
-      cur: 0, start: Date.now(), limit: opts.noTimer || !data.timeLimit ? 0 : data.timeLimit * 60, finished: false
+      cur: 0, start: Date.now(), limit: opts.noTimer || !data.timeLimit ? 0 : data.timeLimit * 60, finished: false,
+      sid: window.ShikenStats.newSid() // 苦手分析の記録 ID（採点し直したら同じ記録を置き換える）
     };
     session.answers = session.qs.map(function () { return ""; });
     session.checked = session.qs.map(function () { return false; });
@@ -1022,13 +1034,19 @@
       if (s.histIdx === null) { h[key].push(rec); s.histIdx = h[key].length - 1; } else h[key][s.histIdx] = rec;
       localStorage.setItem("shiken-history-v1", JSON.stringify(h));
     } catch (err) { /* 無視 */ }
+    // 苦手分析の記録（未解答と、まだ採点していないプログラムの問題は数えない）
+    window.ShikenStats.record(s.g.id + "/" + s.e.id, s.sid, "a", results.filter(function (r) { return r.ans && !r.pending; }).map(function (r) {
+      return { c: r.q.category, v: r.ok ? 1 : 0 };
+    }));
 
     ctx.topbarRight.innerHTML = "";
     const wrong = results.filter(function (r) { return !r.ok; });
     const nPending = results.filter(function (r) { return r.pending; }).length;
     const hasAi = results.some(function (r) { return r.q.match === "ai" && r.ans; });
     const aiPanel = hasAi ? '<div class="ai-grade"><h2>プログラムを書く問題の採点' + (nPending ? "（未採点 " + nPending + " 問）" : "") + "</h2>" +
-      '<p class="note">各問の「○ 正しく動く／× 動かない」で自己採点するか、下の手順で Claude にまとめて採点してもらえます（無料）。</p>' +
+      '<p class="note">各問の「○ 正しく動く／× 動かない」で自己採点するか、Gemini か Claude にまとめて採点してもらえます（どちらも無料）。</p>' +
+      window.ShikenGemini.cardHtml("gmCode", { title: "Gemini で自動採点", desc: "書いたプログラムを Gemini がまとめて採点します。" }) +
+      "<h3>Claude で採点（コピペ方式）</h3>" +
       '<ol class="note"><li><button class="btn" id="copyPrompt">採点用の文をコピー</button> を押し、Claude（claude.ai やアプリ）に貼り付けて送る。</li>' +
       '<li>Claude の返事（JSON）をそのまま下に貼り付けて「採点に反映」を押す。</li></ol>' +
       '<textarea id="aiReply" class="essay-input code-input" rows="4" placeholder="{&quot;results&quot;:[...]} を貼り付け"></textarea>' +
@@ -1058,7 +1076,7 @@
           "<div>あなたの答え: " + mine + "</div>" +
           (r.ans && useKeyboard(s) && !long && !r.q.choices ? '<div class="rewrite-out small" data-rend="' + k + '"></div>' : "") +
           "<div>" + (ai ? "模範解答（例）" : "正解") + ": " + answerBlock(displayAnswer(r.q), long) + "</div>" +
-          (ai && s.reasons[k] ? '<p class="note">Claude の判定理由: ' + esc(s.reasons[k]) + "</p>" : "") +
+          (ai && s.reasons[k] ? '<p class="note">AI の判定理由: ' + esc(s.reasons[k]) + "</p>" : "") +
           (ai && r.ans ? '<div class="actions"><button class="btn' + (s.manual[k] === true ? " primary" : "") + '" data-rself="' + k + '" data-v="1">○ 正しく動く</button><button class="btn' + (s.manual[k] === false ? " primary" : "") + '" data-rself="' + k + '" data-v="0">× 動かない・違う</button></div>' : "") +
           (r.q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(r.q.explanation) + "</p></div>" : "") + "</details>";
       }).join("") + "</div></section>";
@@ -1099,6 +1117,16 @@
       (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { msg.textContent = "コピーしました。Claude に貼り付けて送ってください。"; },
         function () { document.getElementById("aiReply").value = text; msg.textContent = "コピーできなかったので、下の欄に表示しました。全部選んでコピーしてください。"; });
     };
+    window.ShikenGemini.bindCard("gmCode", async function () {
+      const prompt = buildCodePrompt(s);
+      if (!prompt.includes("## 問")) throw new Error("採点するプログラムがありません。");
+      const n = applyCodeReply(s, await window.ShikenGemini.ask(prompt));
+      if (!n) throw new Error("Gemini の返事を読み取れませんでした。もう一度試すか、Claude で採点してください。");
+      const y = window.scrollY;
+      renderResult(s);
+      window.scrollTo(0, y);
+      document.getElementById("aiMsg").textContent = "Gemini が " + n + " 問を採点しました（判定理由は各問に表示）。";
+    });
     const ap = document.getElementById("applyReply");
     if (ap) ap.onclick = function () {
       const n = applyCodeReply(s, document.getElementById("aiReply").value);

@@ -447,3 +447,27 @@ html.in-exam { font-size: calc(16px * var(--exam-zoom, 1)); }
 }
 .result h2 .tag, .result h2 .savebtn { margin: 0 6px; vertical-align: middle; }
 .saved-list .sv-text .tag + .tag { margin-left: 0; }
+
+/* ---------- 苦手分析 ---------- */
+.stats-box { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); margin: 12px 0 16px; padding: 0 16px; }
+.stats-box > summary { cursor: pointer; padding: 12px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.stats-box[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.stats-box > summary small { color: var(--muted); font-weight: 400; }
+.stats-box .weak-sum { color: var(--ng); }
+.stats-box h3 { margin: 16px 0 6px; font-size: 1rem; }
+.stats-wrap { overflow-x: auto; margin-bottom: 12px; }
+.cats.stats th, .cats.stats td { font-size: .9rem; }
+.cats.stats thead th { color: var(--muted); font-size: .8rem; }
+.cats.stats .bar { width: 30%; min-width: 80px; }
+.cats.stats td small { color: var(--muted); margin-left: 2px; }
+.cats.stats .lv { display: inline-block; font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+.cats.stats .lv-weak .lv { background: var(--ng-weak); color: var(--ng); font-weight: 700; }
+.cats.stats .lv-weak .bar span { background: var(--ng); }
+.cats.stats .lv-mid .lv { background: var(--flag-weak); color: var(--flag); }
+.cats.stats .lv-mid .bar span { background: var(--flag); }
+.cats.stats .lv-good .lv { background: var(--ok-weak); color: var(--ok); }
+.cats.stats .lv-good .bar span { background: var(--ok); }
+.cats.stats .lv-few { opacity: .7; }
+.btn.small { padding: 2px 10px; font-size: .8rem; }
+.gemini-card .key-input { flex: 1; min-width: 240px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
+.ai-grade h3 { margin: 16px 0 4px; font-size: 1rem; }.stats-box .actions { margin: 8px 0 12px; }

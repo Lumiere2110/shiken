@@ -250,6 +250,57 @@
       }).join("") + "</div>" +
       ((e.years || []).length ? "" : '<p class="empty">この試験の過去問はまだ登録されていません。</p>');
     renderSavedBox(g, e);
+    renderStatsBox(g, e);
+  }
+
+  // ---------- 苦手分析（年度選択の画面） ----------
+  const WEAK_PRACTICE_N = 20;
+  // 苦手分析で使う分野。細かい分類（subcategory: "ネットワーク" など）があればそれを使う
+  function statCat(q) { return q.subcategory || q.category || "その他"; }
+  function renderStatsBox(g, e) {
+    const ekey = g.id + "/" + e.id;
+    const wrap = document.createElement("div");
+    wrap.innerHTML = window.ShikenStats.panelHtml(ekey, [
+      { mode: "c", title: "選択式", practice: true },
+      { mode: "e", title: "記述式（大問の分野ごとの得点率）", practice: false }
+    ]);
+    const box = wrap.firstChild;
+    const h1 = app.querySelector("h1");
+    h1.parentNode.insertBefore(box, h1.nextSibling);
+    window.ShikenStats.bindPanel(box, ekey, {
+      onPractice: function (mode, cats) { practiceWeak(g, e, cats); },
+      onClear: function () { renderYears(g, e); }
+    });
+  }
+
+  // 苦手分野の問題を全年度から集めて出題する（間違えたことのある問題を優先）
+  function practiceWeak(g, e, cats) {
+    const ekey = g.id + "/" + e.id;
+    const years = e.years || [];
+    app.querySelectorAll("[data-weak-practice],[data-cat-practice]").forEach(function (b) { b.disabled = true; });
+    const pool = [];
+    years.reduce(function (p, y) {
+      return p.then(function () {
+        return loadExamFile(y.file).then(function (d) {
+          if (d.format === "essay" || !d.questions) return;
+          const wrong = loadWrong(ekey + "/" + y.id);
+          d.questions.forEach(function (q, i) {
+            if (cats.indexOf(statCat(q)) >= 0) pool.push({ q: q, ref: { y: y.id, i: i, label: y.label }, wrong: wrong.indexOf(i) >= 0 });
+          });
+        }, function () { /* 読めない年度は飛ばす */ });
+      });
+    }, Promise.resolve()).then(function () {
+      if (!pool.length) { alert("この分野の問題が見つかりませんでした。"); renderYears(g, e); return; }
+      const wrongs = shuffle(pool.filter(function (x) { return x.wrong; }));
+      const others = shuffle(pool.filter(function (x) { return !x.wrong; }));
+      const picked = shuffle(wrongs.concat(others).slice(0, WEAK_PRACTICE_N));
+      startExam(g, e, { id: "saved", label: "苦手分野の練習" }, {
+        title: e.name + " 苦手分野の練習（" + cats.join("・") + "）",
+        questions: picked.map(function (x) { return x.q; }),
+        src: picked.map(function (x) { return x.ref; }),
+        timeLimit: null, passingRate: null
+      }, { practice: true, shuffleQ: false, shuffleC: false, noTimer: true });
+    });
   }
 
   // 年度選択の画面の上に「記録した問題」を出し、選んで受けられるようにする
@@ -766,6 +817,10 @@
     const rate = Math.round(correct / results.length * 100);
     const pass = s.data.passingRate != null ? rate >= s.data.passingRate : null;
     if (!s.retry && !fromSaved) saveHistory(examKey, { date: new Date().toISOString(), correct: correct, total: results.length, rate: rate });
+    // 苦手分析の記録（解答した問題だけ。未解答のまま終えた問題は数えない）
+    window.ShikenStats.record(ekey, window.ShikenStats.newSid(), "c", results.filter(function (r) { return r.sel.length; }).map(function (r) {
+      return { c: statCat(r.item.q), v: r.ok ? 1 : 0 };
+    }));
 
     // 分野別集計
     const cats = {};
