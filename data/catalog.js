@@ -178,7 +178,7 @@ window.EXAM_CATALOG = [
     description: "趣味で楽しむ社会の問題（地理など）。問題を見て答えを入力・選択",
     kind: "subject",
     exams: [
-      { id: "geography", name: "地理", description: "国旗（国旗を見て国名を答える・国名から国旗を選ぶ）・首都（国名と首都を答える・選ぶ）", file: "data/hobby/geography.js" }
+      { id: "geography", name: "地理", description: "国旗（国旗を見て国名を答える・国名から国旗を選ぶ）・首都（国名と首都を答える・選ぶ）・国の位置（地図の国を答える・地図から選ぶ）", file: "data/hobby/geography.js" }
     ]
   }
 ];

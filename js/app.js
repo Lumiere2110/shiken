@@ -24,10 +24,12 @@
     return new Promise(function (resolve, reject) {
       const s = document.createElement("script");
       pendingRegister = function (data) { loaded[file] = data; };
-      s.src = file + "?v=20261209e";
+      s.src = file + "?v=20261211c";
       s.onload = function () {
         pendingRegister = null;
-        loaded[file] ? resolve(loaded[file]) : reject(new Error("registerExam が呼ばれませんでした: " + file));
+        if (!loaded[file]) { reject(new Error("registerExam が呼ばれませんでした: " + file)); return; }
+        // data.ready（Promise）があれば、その準備（地図データの読み込みなど）が終わってから表示する
+        Promise.resolve(loaded[file].ready).catch(function () {}).then(function () { resolve(loaded[file]); });
       };
       s.onerror = function () {
         pendingRegister = null;

@@ -496,8 +496,16 @@
   function leave() { if (timerId) clearInterval(timerId); timerId = null; session = null; window.onbeforeunload = null; }
   function hash() { return session ? "#/" + [session.g.id, session.e.id].join("/") : "#/"; }
 
+  // q.render = { kind, … } … 表示するときに window.ShikenRender[kind](q.render) で図（画像の URL）を作る。
+  // 地図のように大きな図を問題データ（記録した問題の保存）に入れないための仕組み
+  function renderedFigure(q) {
+    const R = window.ShikenRender;
+    if (!q.render || !R || typeof R[q.render.kind] !== "function") return null;
+    try { return R[q.render.kind](q.render); } catch (e) { return null; }
+  }
   function figuresHtml(q) {
-    return (q.image ? [q.image] : []).concat(q.images || []).map(function (src) {
+    const rf = renderedFigure(q);
+    return (rf ? [rf] : []).concat(q.image ? [q.image] : []).concat(q.images || []).map(function (src) {
       return '<img class="qimg' + (q.imageClass ? " " + esc(q.imageClass) : "") + '" src="' + esc(src) + '" alt="図">';
     }).join("");
   }
