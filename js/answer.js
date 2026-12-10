@@ -424,7 +424,11 @@
       if (input === key) return true;
       if (q.match === "exact") {
         // 言葉で答える問題：句読点と大文字・小文字の違いは無視
-        const strip = function (x) { return x.replace(/[,.!?;:、。，．！？；：「」『』（）()]/g, "").toLowerCase(); };
+        // 中黒・＝の有無と、ひらがな／カタカナの違いも無視（「ぼすにあへるつぇごびな」も正解）
+        const strip = function (x) {
+          return x.replace(/[,.!?;:、。，．！？；：「」『』（）()・=＝]/g, "").toLowerCase()
+            .replace(/[ぁ-ゖ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0x60); });
+        };
         return strip(input) === strip(key);
       }
       const a = splitList(stripLhs(input, key)), b = splitList(key);
@@ -494,7 +498,7 @@
 
   function figuresHtml(q) {
     return (q.image ? [q.image] : []).concat(q.images || []).map(function (src) {
-      return '<img class="qimg" src="' + esc(src) + '" alt="図">';
+      return '<img class="qimg' + (q.imageClass ? " " + esc(q.imageClass) : "") + '" src="' + esc(src) + '" alt="図">';
     }).join("");
   }
   function shuffle(a) {
@@ -524,7 +528,9 @@
   function renderSubject(c, g, e, data) {
     ctx = c;
     ctx.topbarRight.innerHTML = "";
-    const testN = Math.min(data.testCount || 10, data.questions.length);
+    // 類題を作れる問題があれば、種類の数より多く出題してよい（同じ種類から別の問題を作る）
+    const anyGen = data.questions.some(function (q) { return typeof q.generate === "function"; });
+    const testN = anyGen ? (data.testCount || 10) : Math.min(data.testCount || 10, data.questions.length);
     const hist = loadHist();
     const recs = hist[historyKey(g, e, "test")] || [];
     const best = recs.length ? Math.max.apply(null, recs.map(function (r) { return r.rate; })) : null;
@@ -539,7 +545,7 @@
       '<label>分野 <select id="cuCat"><option value="">すべての分野</option>' + cats.map(function (c) { return "<option>" + esc(c.name) + "</option>"; }).join("") + "</select></label> " +
       '<label>形式 <select id="cuFmt"><option value="">すべての形式</option>' + formats.map(function (f) { return "<option>" + esc(f) + "</option>"; }).join("") + "</select></label> " +
       '<label>問題数 <select id="cuN"><option>5</option><option selected>10</option><option>20</option></select></label>' +
-      '<p class="note">1 問ごとに答え合わせできます。数値やプログラムは解くたびに変わります。</p>' +
+      '<p class="note">1 問ごとに答え合わせできます。' + esc(data.testNote || "数値やプログラムは解くたびに変わります。") + '</p>' +
       '<button class="btn primary" id="cuBtn">練習を始める</button> <span class="note" id="cuMsg"></span></div>' : "";
     let ti = 0;
     ctx.app.innerHTML = ctx.breadcrumb([{ label: "ジャンル", href: "#/" }, { label: g.name, href: "#/" + g.id }, { label: e.name }]) +
@@ -548,12 +554,12 @@
       savedBoxHtml(g, e, data) +
       '<div class="subject-test"><h2>' + (formats.length ? "総合問題（100 点満点）" : "100 点満点テスト") + "</h2>" +
       "<p>" + (formats.length ? "すべての分野から、いろいろな形式で" : "全 " + data.questions.length + " 種類の問題から") + "ランダムに " + testN + " 問（各 " + fmtPts(100 / testN) + " 点）出題します。" +
-      (formats.length ? "" : "数値は解くたびに変わります。") + (data.timeLimit ? "制限時間 " + data.timeLimit + " 分。" : "") + "</p>" +
+      (data.testNote != null ? data.testNote : formats.length ? "" : "数値は解くたびに変わります。") + (data.timeLimit ? "制限時間 " + data.timeLimit + " 分。" : "") + "</p>" +
       (recs.length ? '<p class="note">受験 ' + recs.length + " 回 ・ 最高 " + best + " 点 ・ 前回 " + recs[recs.length - 1].rate + " 点</p>" : "") +
       fmtChecks +
       (data.timeLimit ? '<label><input type="checkbox" id="optNoTimer"> 制限時間なし</label>' : "") +
       '<button class="btn primary big" id="testBtn">テストを開始する</button> <span class="note" id="testMsg"></span></div>' + custom +
-      '<h2>問題の種類別に練習</h2><p class="note">種類を選ぶと、その種類の問題を ' + (data.practiceCount || 5) + " 問（数値違いの類題）続けて解けます。1 問ごとに答え合わせできます。</p>" +
+      '<h2>問題の種類別に練習</h2><p class="note">種類を選ぶと、その種類の問題を ' + (data.practiceCount || 5) + " 問（" + esc(data.practiceNote || "数値違いの類題") + "）続けて解けます。1 問ごとに答え合わせできます。</p>" +
       cats.map(function (cat) {
         return '<h3 class="cat-h">' + esc(cat.name) + '</h3><div class="list">' + cat.types.map(function (t) {
           const idx = ti++;
@@ -769,6 +775,15 @@
     return long ? '<pre class="code answer-pre">' + esc(text) + "</pre>" : '<span class="math">' + esc(text) + "</span>";
   }
   function answerFieldHtml(s, i, q, checked) {
+    if (q.choices && q.choiceImages) {
+      // 画像の選択肢（国旗を選ぶ問題など）。答え合わせまでは画像だけを見せ、答え合わせ後に名前と正解を表示する
+      return '<div class="choice-list img-choices">' + q.choices.map(function (c, k) {
+        const lab = CH_LABELS[k], on = s.answers[i] === lab, right = checked && q.answer === lab;
+        return '<button type="button" class="choice-btn img-choice' + (on ? " chosen" : "") + (right ? " right" : "") + '" data-choice="' + lab + '"' + (checked ? " disabled" : "") + ">" +
+          "<b>" + lab + '</b><img src="' + esc(q.choiceImages[k]) + '" alt="選択肢 ' + lab + '" loading="eager">' +
+          (checked ? '<span class="cap">' + esc(c) + (right ? "（正解）" : "") + "</span>" : "") + "</button>";
+      }).join("") + '</div><input type="hidden" id="ansInput" value="' + esc(s.answers[i]) + '">';
+    }
     if (q.choices) {
       return '<div class="choice-list">' + q.choices.map(function (c, k) {
         const lab = CH_LABELS[k], on = s.answers[i] === lab;
@@ -1067,7 +1082,11 @@
       '<div class="answers">' + results.map(function (r, k) {
         const long = isLong(r.q), ai = r.q.match === "ai";
         const mark = r.pending ? "？" : r.ok ? "○" : "×";
-        const mine = !r.ans ? "未解答" : r.q.choices ? esc(r.ans) + "（" + esc(r.q.choices[CH_LABELS.indexOf(r.ans)] || "") + "）" : long ? answerBlock(r.ans, true) : "<code>" + esc(r.ans) + "</code>";
+        const thumb = function (lab) {
+          const src = r.q.choiceImages && r.q.choiceImages[CH_LABELS.indexOf(lab)];
+          return src ? ' <img class="choice-thumb" src="' + esc(src) + '" alt="">' : "";
+        };
+        const mine = !r.ans ? "未解答" : r.q.choices ? esc(r.ans) + "（" + esc(r.q.choices[CH_LABELS.indexOf(r.ans)] || "") + "）" + thumb(r.ans) : long ? answerBlock(r.ans, true) : "<code>" + esc(r.ans) + "</code>";
         return '<details class="ans ' + (r.pending ? "pending" : r.ok ? "ok" : "ng") + '"' + (r.ok ? "" : " open") + '><summary><span class="mark">' + mark + "</span> 問" + (k + 1) +
           (r.q.type || r.q.category ? "　" + esc(r.q.type || r.q.category) : "") + (r.q.format ? "　［" + esc(r.q.format) + "］" : "") +
           (isTest ? "　" + (r.ok ? fmtPts(r.pts) : 0) + " / " + fmtPts(r.pts) + " 点" : "") + (r.pending ? "　未採点" : "") + "</summary>" +
@@ -1075,7 +1094,7 @@
           '<div class="qtext math">' + nl2br(r.q.text) + "</div>" + codeHtml(r.q) + figuresHtml(r.q) +
           "<div>あなたの答え: " + mine + "</div>" +
           (r.ans && useKeyboard(s) && !long && !r.q.choices ? '<div class="rewrite-out small" data-rend="' + k + '"></div>' : "") +
-          "<div>" + (ai ? "模範解答（例）" : "正解") + ": " + answerBlock(displayAnswer(r.q), long) + "</div>" +
+          "<div>" + (ai ? "模範解答（例）" : "正解") + ": " + answerBlock(displayAnswer(r.q), long) + (r.q.choiceImages ? thumb(r.q.answer) : "") + "</div>" +
           (ai && s.reasons[k] ? '<p class="note">AI の判定理由: ' + esc(s.reasons[k]) + "</p>" : "") +
           (ai && r.ans ? '<div class="actions"><button class="btn' + (s.manual[k] === true ? " primary" : "") + '" data-rself="' + k + '" data-v="1">○ 正しく動く</button><button class="btn' + (s.manual[k] === false ? " primary" : "") + '" data-rself="' + k + '" data-v="0">× 動かない・違う</button></div>' : "") +
           (r.q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(r.q.explanation) + "</p></div>" : "") + "</details>";

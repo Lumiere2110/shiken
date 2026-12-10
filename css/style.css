@@ -470,4 +470,16 @@ html.in-exam { font-size: calc(16px * var(--exam-zoom, 1)); }
 .cats.stats .lv-few { opacity: .7; }
 .btn.small { padding: 2px 10px; font-size: .8rem; }
 .gemini-card .key-input { flex: 1; min-width: 240px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
-.ai-grade h3 { margin: 16px 0 4px; font-size: 1rem; }.stats-box .actions { margin: 8px 0 12px; }
+.ai-grade h3 { margin: 16px 0 4px; font-size: 1rem; }
+.stats-box .actions { margin: 8px 0 12px; }
+
+/* 画像の選択肢（国旗を選ぶ問題）と国旗の問題画像 */
+.img-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choice-btn.img-choice { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 10px; }
+.choice-btn.img-choice b { align-self: flex-start; }
+.choice-btn.img-choice img { width: 100%; max-width: 220px; aspect-ratio: 4 / 3; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.choice-btn.img-choice .cap { font-size: .9em; }
+.choice-btn.img-choice.right { border-color: var(--ok); background: var(--ok-weak); border-width: 2px; }
+.choice-btn.img-choice[disabled] { cursor: default; opacity: 1; }
+.choice-thumb { height: 1.6em; vertical-align: middle; border: 1px solid var(--line); border-radius: 2px; background: #fff; }
+.qimg.flag-img, html.in-exam .qimg.flag-img { width: min(100%, 300px); min-width: 0; height: auto; aspect-ratio: 4 / 3; padding: 0; }
