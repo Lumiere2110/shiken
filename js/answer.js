@@ -352,7 +352,7 @@
   // 「なし」「∅」「空集合」は空集合 {}。要素どうしの区切りはカンマ・読点。
   function canonSet(raw) {
     let s = String(raw || "").normalize("NFKC").replace(/[\s　]+/g, "")
-      .replace(/[、，]/g, ",").replace(/なし|空集合|∅|φ|ϕ|Ø/g, "{}").toLowerCase();
+      .replace(/[、，]/g, ",").replace(/[−–—‐]/g, "-").replace(/なし|空集合|∅|φ|ϕ|Ø/g, "{}").toLowerCase();
     if (!s) return null;
     // 外側の { } を省略した書き方（例: 2,5 や {1},{2}）も受け付ける
     return canonParse(s) || canonParse("{" + s + "}");
@@ -403,7 +403,76 @@
   // match: "code" … 穴埋め。空白と末尾の ; は無視
   function normCode(s) { return String(s || "").normalize("NFKC").replace(/\s+/g, "").replace(/;+$/, ""); }
 
+  // ---------- 行列・ベクトルで答える問題（線形代数） ----------
+  // 書き方: [[1,2],[3,4]]、1 2; 3 4、1,2（改行）3,4、ベクトルは (1,-1)・[1,-1]・1,-1。成分には 1/2・sqrt(2)・√3 も使える
+  //   match: "matrix" … 行列（行と列の数も一致）  "vec" … ベクトル（順番どおり）
+  //   "vecdir" … 固有ベクトル（0 でない定数倍は同じ）  "unitvec" … 単位ベクトル（向きは ± どちらでも、長さ 1）
+  function splitTop(s, sep) { // 括弧の外にある sep で分ける
+    const out = []; let depth = 0, cur = "";
+    for (const c of s) {
+      if (c === "(" || c === "[") depth++;
+      if (c === ")" || c === "]") depth--;
+      if (depth === 0 && sep.indexOf(c) >= 0) { out.push(cur); cur = ""; } else cur += c;
+    }
+    out.push(cur);
+    return out;
+  }
+  function numOf(t) {
+    const f = parse(normalize(t));
+    if (f.vars.length) throw new Error("var");
+    const v = f({});
+    if (Math.abs(v.im) > 1e-12 || !isFinite(v.re)) throw new Error("nan");
+    return v.re;
+  }
+  function parseNumGrid(raw) {
+    let s = String(raw || "").normalize("NFKC").replace(/[−–—ー‐]/g, "-").replace(/[{｛]/g, "[").replace(/[}｝]/g, "]").replace(/[、，]/g, ",").trim();
+    if (!s) return null;
+    try {
+      const strip = function (x) { x = x.trim(); return x[0] === "[" && x[x.length - 1] === "]" && splitTop(x.slice(1, -1), "").length === 1 && (function () { let d = 0; for (let k = 0; k < x.length - 1; k++) { if (x[k] === "[") d++; if (x[k] === "]") d--; if (d === 0) return false; } return true; })() ? x.slice(1, -1).trim() : x; };
+      // (1,-1) のように丸括弧で囲んだベクトル
+      if (s[0] === "(" && s[s.length - 1] === ")" && splitTop(s.slice(1, -1), ",").length > 1 && (function () { let d = 0; for (let k = 0; k < s.length - 1; k++) { if (s[k] === "(") d++; if (s[k] === ")") d--; if (d === 0) return false; } return true; })()) s = "[" + s.slice(1, -1) + "]";
+      let rows;
+      if (s.indexOf("[") >= 0) {
+        const inner = strip(s);
+        const parts = splitTop(inner, ",");
+        if (parts.every(function (p) { return p.trim()[0] === "["; })) rows = parts.map(function (p) { return splitTop(strip(p), ","); });
+        else rows = [parts];
+      } else {
+        const lines = s.split(/[;\n]/).map(function (l) { return l.trim(); }).filter(Boolean);
+        rows = lines.map(function (l) { return l.indexOf(",") >= 0 ? splitTop(l, ",") : l.split(/\s+/); });
+      }
+      const grid = rows.map(function (r) { return r.map(function (t) { return t.trim(); }).filter(Boolean).map(numOf); });
+      if (!grid.length || grid.some(function (r) { return !r.length || r.length !== grid[0].length; })) return null;
+      return grid;
+    } catch (e) { return null; }
+  }
+  function flat(g) { return g.length === 1 ? g[0] : g.every(function (r) { return r.length === 1; }) ? g.map(function (r) { return r[0]; }) : null; }
+  function closeNum(a, b) { return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
+  function judgeGrid(q, raw) {
+    const a = parseNumGrid(raw);
+    if (!a) return false;
+    return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(function (key) {
+      const b = parseNumGrid(key);
+      if (!b) return false;
+      if (q.match === "matrix") {
+        return a.length === b.length && a[0].length === b[0].length && a.every(function (r, i) { return r.every(function (x, j) { return closeNum(x, b[i][j]); }); });
+      }
+      const u = flat(a), v = flat(b);
+      if (!u || !v || u.length !== v.length) return false;
+      if (q.match === "vec") return u.every(function (x, i) { return closeNum(x, v[i]); });
+      // 定数倍（vecdir）・単位ベクトル（unitvec）
+      let k = 0; v.forEach(function (x, i) { if (Math.abs(x) > Math.abs(v[k])) k = i; });
+      const r = u[k] / v[k];
+      if (!isFinite(r) || Math.abs(r) < 1e-12) return false;
+      const scale = Math.max.apply(null, u.map(Math.abs).concat([1e-12]));
+      if (!u.every(function (x, i) { return Math.abs(x - r * v[i]) <= 1e-9 * Math.max(1, scale); })) return false;
+      if (q.match === "unitvec") return Math.abs(Math.sqrt(u.reduce(function (s2, x) { return s2 + x * x; }, 0)) - 1) <= 1e-6;
+      return true;
+    });
+  }
+
   function judge(q, raw) {
+    if (q.match === "matrix" || q.match === "vec" || q.match === "vecdir" || q.match === "unitvec") return judgeGrid(q, raw);
     if (q.match === "output" || q.match === "code") {
       const f = q.match === "output" ? normOutput : normCode, a = f(raw);
       if (!a) return false;
@@ -911,7 +980,7 @@
       }).join("") + "</div>";
     }
     return '<div class="mathkb" id="mathkb"><div class="mathkb-blocks">' + block(KB_NUM, "num") + block(KB_FN, "fn") +
-      (s.g.id === "physics" ? block(KB_PHYS, "phys") : "") + "</div>" +
+      (s.g.id === "physics" ? block(KB_PHYS, "phys") : "") + (s.data.extraKeys ? block(s.data.extraKeys, "phys") : "") + "</div>" +
       '<div class="mathkb-ctl"><button type="button" class="mathkb-key" data-kbctl="left">←</button><button type="button" class="mathkb-key" data-kbctl="right">→</button>' +
       '<button type="button" class="mathkb-key" data-kbctl="back">⌫</button><button type="button" class="mathkb-key" data-kbctl="clear">クリア</button></div></div>';
   }

@@ -108,7 +108,7 @@ window.EXAM_CATALOG = [
     exams: [
       { id: "calculus", name: "微分・積分", description: "関数の微分・積分の計算", file: "data/math/calculus.js" },
       { id: "complex", name: "複素解析学", description: "複素関数・留数・複素積分" },
-      { id: "linalg", name: "線形代数", description: "行列・行列式・固有値・線形写像" },
+      { id: "linalg", name: "線形代数", description: "固有値・固有ベクトル・対角化・行列の n 乗・2次形式（重点）、行列・行列式・ベクトル空間", file: "data/math/linalg.js" },
       { id: "ode", name: "微分方程式", description: "常微分方程式の解法" },
       { id: "infomath", name: "情報数学", description: "集合と論理・写像・2項関係・順序集合と束・同値関係", file: "data/math/infomath.js" }
     ]
