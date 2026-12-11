@@ -170,7 +170,7 @@
     return new Error("Gemini でエラーが起きました（" + status + "）" + (msg ? "：" + msg : ""));
   }
 
-  async function ask(prompt) {
+  async function ask(prompt, cfg) {
     const key = getKey();
     if (!key) throw new Error("API キーが設定されていません。");
     let res;
@@ -180,7 +180,7 @@
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0, responseMimeType: "application/json" }
+          generationConfig: { temperature: cfg && cfg.temperature != null ? cfg.temperature : 0, responseMimeType: "application/json" }
         })
       });
     } catch (e) {
@@ -193,7 +193,7 @@
     const text = cand && cand.content && (cand.content.parts || []).map(function (p) { return p.thought ? "" : p.text || ""; }).join("");
     if (!text) {
       const why = (body && body.promptFeedback && body.promptFeedback.blockReason) || (cand && cand.finishReason) || "不明";
-      throw new Error("Gemini から採点結果が返ってきませんでした（理由: " + why + "）。もう一度試すか、コピペ方式で採点してください。");
+      throw new Error("Gemini から結果が返ってきませんでした（理由: " + why + "）。もう一度試してください。");
     }
     return text;
   }
@@ -226,7 +226,7 @@
     const model = getModel();
     return head + "<p>" + esc(opts.desc || "ボタン 1 つで AI が採点します。") + "</p>" +
       '<label class="keylabel">モデル<select data-gm="model"><option value="' + esc(model) + '" selected>' + esc(model) + "</option></select></label>" +
-      '<div class="actions"><button class="btn primary" type="button" data-gm="run">Gemini で採点する</button>' +
+      '<div class="actions"><button class="btn primary" type="button" data-gm="run">' + esc(opts.runLabel || "Gemini で採点する") + "</button>" +
       '<button class="linkbtn" type="button" data-gm="forget">API キーを削除</button></div>' +
       '<p class="ai-status" data-gm="msg" hidden></p>' + privacy + "</div>";
   }
@@ -264,10 +264,10 @@
     q("run").onclick = async function () {
       const btn = this, msg = q("msg");
       btn.disabled = true; msg.hidden = false; msg.className = "ai-status";
-      msg.textContent = "Gemini が採点しています…（数十秒かかることがあります）";
+      msg.textContent = (cardOpts[id].busy || "Gemini が採点しています…") + "（数十秒かかることがあります）";
       try {
         const done = await run();
-        if (msg.isConnected) { msg.className = "ai-status ok"; msg.textContent = done || "採点しました。"; btn.disabled = false; }
+        if (msg.isConnected) { msg.className = "ai-status ok"; msg.textContent = done || cardOpts[id].doneMsg || "採点しました。"; btn.disabled = false; }
       } catch (e) {
         if (!msg.isConnected) return;
         msg.className = "ai-status ng";

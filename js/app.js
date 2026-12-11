@@ -24,7 +24,7 @@
     return new Promise(function (resolve, reject) {
       const s = document.createElement("script");
       pendingRegister = function (data) { loaded[file] = data; };
-      s.src = file + "?v=20261211c";
+      s.src = file + "?v=20261211d";
       s.onload = function () {
         pendingRegister = null;
         if (!loaded[file]) { reject(new Error("registerExam が呼ばれませんでした: " + file)); return; }
@@ -555,14 +555,15 @@
       const ok = sameSet(sel, correctSet);
       feedback = '<div class="feedback ' + (ok ? "ok" : "ng") + '"><b>' + (ok ? "○ 正解" : "× 不正解") + "</b>　正解: " +
         correctSet.map(function (c) { return LABELS[item.order.indexOf(c)]; }).join("・") +
-        (q.explanation ? '<p>' + nl2br(q.explanation) + "</p>" : "") + "</div>";
+        (q.explanation ? '<p>' + nl2br(q.explanation) + "</p>" : "") +
+        (q.ai ? '<p class="ai-warn">※ AI が作った問題です。正解・解説が誤っていることがあります。</p>' : "") + "</div>";
     }
 
     app.innerHTML =
       '<div class="cbt">' +
       '<section class="qpane">' +
       '<div class="qhead"><span class="qno">問' + (i + 1) + '<small> / ' + s.items.length + "</small></span>" +
-      (s.data.src ? '<span class="tag">' + esc(s.data.src[item.orig].label) + " 問" + (s.data.src[item.orig].i + 1) + "</span>" :
+      (s.data.src ? '<span class="tag' + (s.data.ai ? " aitag" : "") + '">' + esc(srcLabel(s.data.src[item.orig])) + "</span>" :
         s.retry ? '<span class="tag">元の問' + (item.orig + 1) + "</span>" : "") +
       (q.category ? '<span class="tag">' + esc(q.category) + "</span>" : "") +
       (multi ? '<span class="tag multi">複数選択</span>' : "") +
@@ -789,6 +790,84 @@
     return { toggle: toggle, close: close };
   })();
 
+  // ---------- AI（Gemini）で類題を作る ----------
+  const AI_SIM_MAX = 5;      // まとめて作るときの元問題の最大数（1 問ずつ類題を作る）
+  const AI_SIM_PER_Q = 3;    // 1 問だけから作るときの類題の数
+  function srcLabel(ref) {
+    if (!ref) return "";
+    return ref.ai ? ref.label : ref.label + " 問" + (ref.i + 1);
+  }
+  function tableText(q) {
+    return (q.tables || []).map(function (t) {
+      return (t.caption ? "［表］" + t.caption + "\n" : "［表］\n") + t.rows.map(function (r) {
+        return r.map(function (c) { return String(c == null ? "" : c).replace(/^_?~?/, ""); }).join(" | ");
+      }).join("\n");
+    }).join("\n");
+  }
+  function simPrompt(examName, sources, per) {
+    return "あなたは日本の「" + examName + "」の問題作成者です。\n" +
+      "以下の各過去問について、同じ知識・論点を問う新しい四肢択一問題を " + per + " 問ずつ作ってください。\n\n" +
+      "# 条件\n" +
+      "- 元の問題文・選択肢をそのまま使わない。数値・状況・問い方を変える（例: 正しいものを選ぶ → 誤っているものを選ぶ、別の用語を問う）。\n" +
+      "- 正解はちょうど 1 つ。計算問題は自分で計算し直して、正解の選択肢と一致することを確かめる。\n" +
+      "- 誤りの選択肢も、その分野でよく混同される用語や数値にして、もっともらしくする。\n" +
+      "- 図は使えない。表や条件が必要なら問題文の中に文章や「A | B」の形で書く。\n" +
+      "- 選択肢の文頭に ア・イ や 1. などの記号を付けない。\n" +
+      "- 解説には、正解の根拠と、ほかの選択肢が誤りである理由を簡潔に書く（日本語、300 字程度まで）。\n" +
+      "- 試験範囲として不確かな最新情報や、規格・法律の細かい条文番号には頼らない。\n\n" +
+      "# 出力（JSON のみ）\n" +
+      '{"questions":[{"src":元の問題の番号(1始まり),"text":"問題文","choices":["選択肢1","選択肢2","選択肢3","選択肢4"],"answer":正解の選択肢の番号(0〜3),"explanation":"解説"}]}\n\n' +
+      "# 元の過去問\n" +
+      sources.map(function (x, k) {
+        const q = x.q;
+        const ans = answerSet(q).map(function (c) { return LABELS[c]; }).join("・");
+        return "## " + (k + 1) + "（分野: " + [q.category, q.subcategory].filter(Boolean).join(" / ") + "）\n" +
+          q.text + "\n" + (q.tables ? tableText(q) + "\n" : "") + (q.image || q.images ? "（元の問題には図があります）\n" : "") +
+          q.choices.map(function (c, i) { return LABELS[i] + " " + c; }).join("\n") +
+          "\n正解: " + ans + (q.explanation ? "\n解説: " + String(q.explanation).slice(0, 400) : "");
+      }).join("\n\n");
+  }
+  function parseSimilar(text, sources) {
+    let obj;
+    try { obj = JSON.parse(String(text).replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch (e) {
+      throw new Error("Gemini の返答を読み取れませんでした。もう一度試してください。");
+    }
+    const list = Array.isArray(obj) ? obj : obj && obj.questions;
+    const out = [];
+    (list || []).forEach(function (x) {
+      if (!x || typeof x.text !== "string" || !Array.isArray(x.choices) || x.choices.length !== 4) return;
+      const a = Number(x.answer);
+      if (!(a >= 0 && a <= 3) || x.choices.some(function (c) { return typeof c !== "string" || !c.trim(); })) return;
+      const si = Math.min(Math.max(1, Number(x.src) || 1), sources.length) - 1;
+      const orig = sources[si];
+      out.push({
+        q: {
+          category: orig.q.category, subcategory: orig.q.subcategory, ai: true,
+          text: x.text.trim(),
+          choices: x.choices.map(function (c) { return c.trim().replace(/^[アイウエ1-4][\.．、\s　]\s*/, ""); }),
+          answer: a,
+          explanation: typeof x.explanation === "string" ? x.explanation.trim() : ""
+        },
+        ref: { ai: true, y: "ai", i: -1, base: orig.label, label: "AI 類題（元: " + orig.label + "）" }
+      });
+    });
+    if (!out.length) throw new Error("使える類題が作られませんでした。もう一度試してください。");
+    return out;
+  }
+  // sources: [{ q, label }]、per: 元の問題 1 問あたりの類題数
+  async function makeSimilar(g, e, sources, per) {
+    const text = await window.ShikenGemini.ask(simPrompt(e.name, sources, per), { temperature: 0.8 });
+    const made = parseSimilar(text, sources);
+    startExam(g, e, { id: "ai", label: "AI 類題" }, {
+      title: e.name + " AI 類題",
+      ai: true,
+      questions: made.map(function (x) { return x.q; }),
+      src: made.map(function (x) { return x.ref; }),
+      timeLimit: null, passingRate: null
+    }, { practice: true, shuffleQ: false, shuffleC: true, noTimer: true });
+    return made.length + " 問の類題を作りました。";
+  }
+
   // ---------- 画面: 結果 ----------
   function finishExam(timeUp) {
     if (!session) return;
@@ -804,6 +883,7 @@
     const examKey = s.g.id + "/" + s.e.id + "/" + s.y.id;
     const ekey = s.g.id + "/" + s.e.id;
     const fromSaved = !!s.data.src;
+    const isAi = !!s.data.ai;
     // 各問題の元の場所（年度と問題番号）。「記録した問題」を受けたときは年度がまちまち
     function refOf(r) { return fromSaved ? s.data.src[r.item.orig] : { y: s.y.id, i: r.item.orig }; }
     // 間違えた問題を年度ごとに自動で控える（正解した問題は外す）
@@ -812,7 +892,7 @@
       const ref = refOf(r);
       (byYear[ref.y] = byYear[ref.y] || []).push({ orig: ref.i, ok: r.ok });
     });
-    Object.keys(byYear).forEach(function (yid) { updateWrong(ekey + "/" + yid, byYear[yid]); });
+    if (!isAi) Object.keys(byYear).forEach(function (yid) { updateWrong(ekey + "/" + yid, byYear[yid]); });
     const wrongLeft = loadWrong(examKey).length;
     const markedCount = results.filter(function (r) { return r.marked; }).length;
     const correct = results.filter(function (r) { return r.ok; }).length;
@@ -820,7 +900,7 @@
     const pass = s.data.passingRate != null ? rate >= s.data.passingRate : null;
     if (!s.retry && !fromSaved) saveHistory(examKey, { date: new Date().toISOString(), correct: correct, total: results.length, rate: rate });
     // 苦手分析の記録（解答した問題だけ。未解答のまま終えた問題は数えない）
-    window.ShikenStats.record(ekey, window.ShikenStats.newSid(), "c", results.filter(function (r) { return r.sel.length; }).map(function (r) {
+    if (!isAi) window.ShikenStats.record(ekey, window.ShikenStats.newSid(), "c", results.filter(function (r) { return r.sel.length; }).map(function (r) {
       return { c: statCat(r.item.q), v: r.ok ? 1 : 0 };
     }));
 
@@ -849,9 +929,17 @@
       (results.some(function (r) { return !r.ok; }) ? '<button class="btn primary" id="retryWrong">間違えた問題だけ再挑戦</button>' : "") +
       '<button class="btn" id="retryAll">もう一度受ける</button>' +
       '<a class="btn" id="backYears" href="#/' + s.g.id + "/" + s.e.id + '">年度選択に戻る</a></div>' +
+      (isAi ? '<p class="ai-warn">AI が作った類題です。正解・解説が誤っていることがあるので、気になる問題は元の過去問の解説や教科書で確かめてください。この結果は苦手分析や間違えた問題の記録には入りません。</p>' : "") +
+      window.ShikenGemini.cardHtml("gmSimilar", {
+        title: "AI で類題を作る",
+        desc: (results.some(function (r) { return !r.ok; }) ? "間違えた問題" : "この回の問題") + "（最大 " + AI_SIM_MAX + " 問）をもとに、同じ論点の新しい問題を Gemini が作り、練習モードで出題します。各問題の「🤖 類題を作る」で 1 問ずつ作ることもできます。AI が作るため、正解や解説が誤っていることがあります。",
+        runLabel: "類題を作って解く", busy: "Gemini が類題を作っています…", doneMsg: "類題を作りました。"
+      }) +
+      (isAi ? "<div hidden>" : "") +
       '<div class="save-bar"><span class="saved-star">★</span> <span id="saveSum"></span>' +
       (results.some(function (r) { return !r.ok; }) ? '<button class="btn primary" type="button" id="saveWrongAll">間違えた問題をすべて記録</button>' : "") +
       '<p class="note">記録した問題は、「' + esc(s.e.name) + "」を選んだ後の年度選択の画面（「★ 記録した問題」）から、選んで受けられます。各問題の「☆ 記録する」でも 1 問ずつ記録・解除できます。</p></div>" +
+      (isAi ? "</div>" : "") +
       (fromSaved ? "" : '<p class="note">間違えた問題はこの回の開始画面にも控えています（この回で現在 ' + wrongLeft + " 問）。</p>") +
       (markedCount ? '<p class="marked-sum"><span class="markbadge">✔ チェック</span> を付けた問題: ' +
         results.map(function (r, k) { return r.marked ? "問" + (k + 1) + (r.ok ? "（○）" : "（×）") : null; }).filter(Boolean).join("、") + "</p>" : "") +
@@ -863,9 +951,10 @@
         return '<details class="ans ' + (r.ok ? "ok" : "ng") + (r.marked ? " marked" : "") + '"' + (r.ok && !r.marked ? "" : " open") + ">" +
           "<summary><span class=\"mark\">" + (r.ok ? "○" : "×") + "</span> 問" + (k + 1) +
           (r.marked ? ' <span class="markbadge">✔ チェック</span>' : "") +
-          (fromSaved ? ' <span class="tag">' + esc(refOf(r).label) + " 問" + (refOf(r).i + 1) + "</span>" : "") +
+          (fromSaved ? ' <span class="tag">' + esc(srcLabel(refOf(r))) + "</span>" : "") +
           "　" + esc(q.text.split("\n")[0].slice(0, 60)) + "</summary>" +
-          '<button class="btn savebtn" type="button" data-save="' + k + '"></button>' +
+          '<div class="ans-tools">' + (isAi ? "" : '<button class="btn savebtn" type="button" data-save="' + k + '"></button>') +
+          '<button class="btn simbtn" type="button" data-sim="' + k + '">🤖 類題を作る</button></div>' +
           '<div class="qtext">' + nl2br(q.text) + "</div>" +
           figuresHtml(q) +
           '<ul class="ans-choices">' + order.map(function (orig, i) {
@@ -875,6 +964,7 @@
           }).join("") + "</ul>" +
           "<p>あなたの解答: " + (r.sel.length ? r.sel.map(lab).join("・") : "未解答") + "　正解: " + answerSet(q).map(lab).join("・") + "</p>" +
           (q.explanation ? '<div class="expl"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") +
+          (q.ai ? '<p class="ai-warn">※ AI が作った問題です。</p>' : "") +
           "</details>";
       }).join("") + "</div></section>";
 
@@ -916,6 +1006,32 @@
       drawSaved();
     };
     drawSaved();
+    // AI で類題を作る（まとめて／1 問ずつ）
+    function simSource(r) {
+      const ref = fromSaved ? refOf(r) : null;
+      return { q: r.item.q, label: ref ? (ref.ai ? ref.base : srcLabel(ref)) : (s.y.label || "") + " 問" + (r.item.orig + 1) };
+    }
+    window.ShikenGemini.bindCard("gmSimilar", function () {
+      const wrongs = results.filter(function (r) { return !r.ok; });
+      const base = (wrongs.length ? wrongs : shuffle(results.slice())).slice(0, AI_SIM_MAX);
+      return makeSimilar(s.g, s.e, base.map(simSource), 1);
+    });
+    app.querySelectorAll("[data-sim]").forEach(function (b) {
+      b.onclick = function () {
+        const card = document.getElementById("gmSimilar");
+        if (!window.ShikenGemini.hasKey()) {
+          card.scrollIntoView({ behavior: "smooth", block: "center" });
+          alert("先に「AI で類題を作る」の欄で Gemini の API キーを設定してください。");
+          return;
+        }
+        b.disabled = true; b.textContent = "🤖 作成中…（数十秒かかることがあります）";
+        makeSimilar(s.g, s.e, [simSource(results[Number(b.dataset.sim)])], AI_SIM_PER_Q).catch(function (err) {
+          if (!b.isConnected) return;
+          b.disabled = false; b.textContent = "🤖 類題を作る";
+          alert((err && err.message) || String(err));
+        });
+      };
+    });
     // 「記録した問題」を受けたときは URL が年度選択のままなので、押したら描き直す
     document.getElementById("backYears").onclick = function (ev) {
       if (location.hash === this.getAttribute("href")) { ev.preventDefault(); route(); }

@@ -441,6 +441,10 @@ html.in-exam { font-size: calc(16px * var(--exam-zoom, 1)); }
 .save-bar .btn { margin-left: 10px; }
 .save-bar .note { margin: 6px 0 0; }
 .ans .savebtn { margin: 6px 0; }
+.ans-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ans-tools .simbtn { margin: 6px 0; }
+.ai-warn { padding: 8px 12px; border-radius: 8px; background: var(--flag-weak); font-size: .9rem; }
+.tag.aitag { background: var(--flag-weak); color: var(--flag); }
 .savebtn.on { background: var(--flag-weak); color: var(--flag); border-color: var(--flag); font-weight: 700; }
 @media (max-width: 600px) {
   .save-bar .btn { margin: 8px 0 0; display: block; width: 100%; }
