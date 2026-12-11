@@ -370,7 +370,8 @@
         const done = x.parts.filter(function (p) { return (s.answers[x.no][p.id] || "").trim(); }).length;
         return '<button class="btn' + (i === s.cur ? " primary" : "") + '" data-tab="' + i + '">問' + x.no + " <small>" + done + "/" + x.parts.length + "</small></button>";
       }).join("") + "</nav>" +
-      '<section class="qpane"><div class="qhead"><span class="qno">問' + q.no + "</span>" + srcTag(q) + '<span class="tag">' + esc(q.field) + "</span><span>" + esc(q.theme) + "</span></div>" +
+      '<section class="qpane"><div class="qhead"><span class="qno">問' + q.no + "</span>" + srcTag(q) + '<span class="tag">' + esc(q.field) + "</span><span>" + esc(q.theme) + "</span>" +
+      (window.CopyQ ? window.CopyQ.button("copyQ") : "") + "</div>" +
       bodyHtml(q) +
       '<h2>設問と解答欄</h2>' +
       q.parts.map(function (p) {
@@ -393,6 +394,21 @@
         cc.classList.toggle("over", !!p.maxChars && n > p.maxChars);
       };
     });
+    // 問題文をコピー（本文・表・プログラム・設問と解答群）
+    const cq = document.getElementById("copyQ");
+    if (cq) cq.onclick = function () {
+      const cell = function (c) { return String(c).replace(/^[_~]/, ""); };
+      const body = q.body.map(function (b) {
+        return [b.heading || "", b.text ? String(b.text).replace(/【(.+?)】/g, "【$1】") : "",
+          b.table ? (b.table.caption ? b.table.caption + "\n" : "") + b.table.rows.map(function (r) { return r.map(cell).join("\t"); }).join("\n") : "",
+          b.code || "", b.image ? "（" + (b.caption || "図") + "）" : ""].filter(Boolean).join("\n");
+      }).join("\n\n");
+      const parts = q.parts.map(function (p) {
+        const opts = optionsOf(q, p);
+        return p.id + "（" + p.points + " 点）\n" + p.prompt + (opts ? "\n" + opts.map(function (o) { return o.label + "　" + o.text; }).join("\n") : "");
+      }).join("\n\n");
+      window.CopyQ.copy("問" + q.no + "　" + q.field + "：" + q.theme + "\n\n" + body + "\n\n【設問】\n" + parts, document.getElementById("copyQMsg"));
+    };
     const pv = document.getElementById("prevQ"); if (pv) pv.onclick = function () { s.cur--; renderQuestion(); window.scrollTo(0, 0); };
     const nx = document.getElementById("nextQ"); if (nx) nx.onclick = function () { s.cur++; renderQuestion(); window.scrollTo(0, 0); };
     const ed = document.getElementById("endQ"); if (ed) ed.onclick = confirmFinish;

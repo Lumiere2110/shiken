@@ -909,6 +909,15 @@
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
   }
 
+  // 過去問（CBT）・記述式の画面からも使う
+  window.CopyQ = {
+    copy: copyText, texToPlain: texToPlain,
+    plain: function (s) { // $…$ を含むかもしれない文を読みやすい文字に
+      return String(s || "").replace(/\$\$([\s\S]+?)\$\$/g, function (_, m) { return "\n" + texToPlain(m) + "\n"; }).replace(/\$([^$]+)\$/g, function (_, m) { return texToPlain(m); });
+    },
+    button: function (id) { return '<span class="copyq"><button type="button" class="btn small" id="' + id + '">問題文をコピー</button><span class="note" id="' + id + 'Msg"></span></span>'; }
+  };
+
   function codeHtml(q) {
     if (!q.code) return "";
     return '<pre class="code">' + esc(q.code).replace(/【([A-Zア-ン])】/g, '<span class="blank">$1</span>') + "</pre>";

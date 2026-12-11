@@ -569,7 +569,7 @@
       (multi ? '<span class="tag multi">複数選択</span>' : "") +
       (s.flags[i] ? '<span class="tag flagtag">★ 見直し</span>' : "") +
       '<button class="btn markbtn' + (s.marks[i] ? " on" : "") + '" id="markBtn" aria-pressed="' + s.marks[i] + '">' +
-      (s.marks[i] ? "✔ チェック済み" : "☐ チェック") + "</button></div>" +
+      (s.marks[i] ? "✔ チェック済み" : "☐ チェック") + "</button>" + (window.CopyQ ? window.CopyQ.button("copyQ") : "") + "</div>" +
       '<div class="qtext">' + nl2br(q.text) + "</div>" +
       figuresHtml(q) +
       '<div class="choices">' + choicesHtml + "</div>" +
@@ -600,6 +600,17 @@
     });
     document.getElementById("flagBtn").onclick = function () { s.flags[i] = !s.flags[i]; renderQuestion(); };
     document.getElementById("markBtn").onclick = function () { s.marks[i] = !s.marks[i]; renderQuestion(); };
+    // 問題文をコピー（表は 1 行ずつタブ区切り、選択肢は表示している順のア・イ・ウ…）
+    const cq = document.getElementById("copyQ");
+    if (cq) cq.onclick = function () {
+      const P = window.CopyQ.plain, cell = function (c) { return String(c).replace(/^[_~]/, ""); };
+      const tables = (q.table ? [{ rows: q.table }] : []).concat(q.tables || []);
+      const text = "問" + (i + 1) + (q.category ? "（" + q.category + "）" : "") + "\n" + P(q.text) +
+        tables.map(function (t) { return "\n\n" + (t.caption ? t.caption + "\n" : "") + t.rows.map(function (r) { return r.map(cell).join("\t"); }).join("\n"); }).join("") +
+        ((q.image || (q.images || []).length) ? "\n\n（図あり）" : "") +
+        "\n\n" + item.order.map(function (orig, k) { return LABELS[k] + "　" + P(q.choices[orig]); }).join("\n");
+      window.CopyQ.copy(text, document.getElementById("copyQMsg"));
+    };
     document.getElementById("prevBtn").onclick = function () { go(i - 1); };
     document.getElementById("nextBtn").onclick = function () { go(i + 1); };
     const cb = document.getElementById("checkBtn"); if (cb) cb.onclick = function () { s.checked[i] = true; renderQuestion(); };
