@@ -40,6 +40,10 @@
         b.src = KATEX + "contrib/auto-render.min.js";
         b.onload = resolve; b.onerror = resolve;
         document.head.appendChild(b);
+        // 数式を選んでコピーしたとき、表示用の重複した文字ではなく式の文字（LaTeX）がコピーされるようにする
+        const c = document.createElement("script");
+        c.src = KATEX + "contrib/copy-tex.min.js";
+        document.head.appendChild(c);
       };
       a.onerror = resolve; // 読めなくても $…$ のまま表示する
       document.head.appendChild(a);
@@ -843,6 +847,68 @@
   // q.choices … 選択肢の配列。ボタンで選び、答えは a, b, c… の記号（match: "set"）
   // q.multiline … 複数行の解答欄（実行結果・プログラムを書く問題）
   const CH_LABELS = ["a", "b", "c", "d", "e", "f"];
+  // ---------- 問題文をテキストでコピー ----------
+  // $…$ の数式を読みやすい文字に直す（行列は [[1,2],[3,4]]、分数は (a)/(b)、√・λ・≤ などは記号のまま）
+  const TEX_SYM = {
+    lambda: "λ", mu: "μ", alpha: "α", beta: "β", gamma: "γ", theta: "θ", omega: "ω", Omega: "Ω", phi: "φ", varphi: "φ", rho: "ρ", sigma: "σ", Sigma: "Σ",
+    Delta: "Δ", delta: "δ", varepsilon: "ε", epsilon: "ε", pi: "π", infty: "∞", times: "×", cdot: "·", div: "÷", pm: "±", le: "≤", leq: "≤", ge: "≥", geq: "≥",
+    ne: "≠", neq: "≠", approx: "≈", iff: "⇔", Rightarrow: "⇒", Leftrightarrow: "⇔", to: "→", rightarrow: "→", land: "∧", lor: "∨", lnot: "¬", neg: "¬",
+    cap: "∩", cup: "∪", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", emptyset: "∅", circ: "∘", int: "∫", sum: "Σ", prod: "Π", partial: "∂", nabla: "∇",
+    mid: "|", forall: "∀", exists: "∃", dots: "…", cdots: "…", ldots: "…", hline: "", qquad: " ", quad: " ", mathbin: "", mathrel: "", displaystyle: "", left: "", right: "", bmod: " mod ", pmod: " mod "
+  };
+  function texToPlain(t) {
+    let s = String(t);
+    const brace = "\\{((?:[^{}]|\\{[^{}]*\\})*)\\}"; // 1 段までの入れ子を許す { … }
+    const env = function (name, f) { s = s.replace(new RegExp("\\\\begin\\{" + name + "\\}(?:\\{[^}]*\\})?([\\s\\S]*?)\\\\end\\{" + name + "\\}", "g"), function (_, body) { return f(body.split(/\\\\/).map(function (r) { return r.split("&").map(function (c) { return c.trim(); }); }).filter(function (r) { return r.join("").trim(); })); }); };
+    for (let k = 0; k < 4; k++) {
+      s = s.replace(new RegExp("\\\\frac" + brace + brace, "g"), "($1)/($2)")
+        .replace(new RegExp("\\\\sqrt" + brace, "g"), "√($1)")
+        .replace(new RegExp("\\\\binom" + brace + brace, "g"), "($1, $2)")
+        .replace(new RegExp("\\\\(?:mathrm|text|operatorname|mathbf|boldsymbol)" + brace, "g"), "$1")
+        .replace(new RegExp("\\\\mathbb" + brace, "g"), function (_, x) { return { R: "ℝ", Z: "ℤ", N: "ℕ", Q: "ℚ", C: "ℂ" }[x] || x; })
+        .replace(new RegExp("\\\\mathcal" + brace, "g"), "$1");
+    }
+    env("pmatrix", function (rows) { return "[" + rows.map(function (r) { return "[" + r.join(", ") + "]"; }).join(", ") + "]"; });
+    env("bmatrix", function (rows) { return "[" + rows.map(function (r) { return "[" + r.join(", ") + "]"; }).join(", ") + "]"; });
+    env("vmatrix", function (rows) { return "det[" + rows.map(function (r) { return "[" + r.join(", ") + "]"; }).join(", ") + "]"; });
+    env("array", function (rows) { return "\n" + rows.map(function (r) { return r.join("  "); }).join("\n") + "\n"; });
+    env("aligned", function (rows) { return "\n" + rows.map(function (r) { return r.join(" "); }).join("\n") + "\n"; });
+    env("cases", function (rows) { return "{ " + rows.map(function (r) { return r.join(" "); }).join(" ; ") + " }"; });
+    s = s.replace(/\\\{/g, "\u0001").replace(/\\\}/g, "\u0002") // 集合の { } は残す（下で消す LaTeX の { } と区別）
+      .replace(/\\[,;:! ]/g, " ")
+      .replace(/\\([A-Za-z]+)/g, function (_, w, at, all) {
+        const r = Object.prototype.hasOwnProperty.call(TEX_SYM, w) ? TEX_SYM[w] : w;
+        return (/[A-Za-z0-9]/.test(all[at - 1] || "") && /^[A-Za-z]/.test(r) ? " " : "") + r; // x\cos x → x cos x
+      })
+      .replace(/\^\{([^{}]*)\}/g, function (_, x) { return x.length === 1 ? "^" + x : "^(" + x + ")"; })
+      .replace(/_\{([^{}]*)\}/g, "_$1")
+      .replace(/[{}]/g, "")
+      .replace(/\u0001/g, "{").replace(/\u0002/g, "}")
+      .replace(/[ \t]{2,}/g, " ")
+      .split("\n").map(function (l) { return l.trim(); }).join("\n");
+    return s.trim();
+  }
+  function questionPlain(q, no) {
+    const lines = [];
+    lines.push("問" + no + (q.category || q.type ? "（" + [q.category, q.type].filter(Boolean).join("・") + "）" : ""));
+    lines.push(String(q.text || "").replace(/\$\$([\s\S]+?)\$\$/g, function (_, m) { return "\n" + texToPlain(m) + "\n"; })
+      .replace(/\$([^$]+)\$/g, function (_, m) { return texToPlain(m); }).split("\n").map(function (l) { return l.trim(); }).join("\n").replace(/\n{3,}/g, "\n\n").trim());
+    if (q.code) lines.push("\n" + q.code.replace(/【([A-Zア-ン])】/g, "【 $1 】"));
+    if (q.choices) lines.push("\n" + q.choices.map(function (c, k) { return CH_LABELS[k] + ". " + texToPlain(c); }).join("\n"));
+    return lines.join("\n");
+  }
+  function copyText(text, msgEl) {
+    const done = function () { if (msgEl) { msgEl.textContent = "コピーしました"; setTimeout(function () { msgEl.textContent = ""; }, 2000); } };
+    const fallback = function () { // クリップボード API が使えないとき
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); done(); } catch (e) { if (msgEl) msgEl.textContent = "コピーできませんでした"; }
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  }
+
   function codeHtml(q) {
     if (!q.code) return "";
     return '<pre class="code">' + esc(q.code).replace(/【([A-Zア-ン])】/g, '<span class="blank">$1</span>') + "</pre>";
@@ -905,7 +971,8 @@
       }).join("") + "</nav>" +
       '<section class="qpane"><div class="qhead"><span class="qno">問' + (i + 1) + "</span>" +
       (q.category ? '<span class="tag">' + esc(q.category) + "</span>" : "") + (q.format ? '<span class="tag fmt">' + esc(q.format) + "</span>" : "") +
-      (q.type && !practice ? "<span>" + esc(q.type) + "</span>" : "") + "</div>" +
+      (q.type && !practice ? "<span>" + esc(q.type) + "</span>" : "") +
+      '<span class="copyq"><button type="button" class="btn small" id="copyQ">問題文をコピー</button><span class="note" id="copyMsg"></span></span></div>' +
       '<div class="qtext math">' + nl2br(q.text) + "</div>" + codeHtml(q) + figuresHtml(q) +
       answerFieldHtml(s, i, q, checked) +
       (checked || plain ? "" : rewriteHtml(s, i) + (useKeyboard(s) ? keyboardHtml(s) : "")) +
@@ -940,6 +1007,7 @@
     ctx.app.querySelectorAll("[data-self]").forEach(function (b) {
       b.onclick = function () { s.manual[i] = b.dataset.self === "1"; renderQuestion(); };
     });
+    document.getElementById("copyQ").onclick = function () { copyText(questionPlain(q, i + 1), document.getElementById("copyMsg")); };
     if (!checked && !q.choices) inp.focus();
     ctx.app.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function () { go(Number(b.dataset.go)); }; });
     document.getElementById("prevBtn").onclick = function () { go(i - 1); };
@@ -1168,6 +1236,7 @@
           (r.q.type || r.q.category ? "　" + esc(r.q.type || r.q.category) : "") + (r.q.format ? "　［" + esc(r.q.format) + "］" : "") +
           (isTest ? "　" + (r.ok ? fmtPts(r.pts) : 0) + " / " + fmtPts(r.pts) + " 点" : "") + (r.pending ? "　未採点" : "") + "</summary>" +
           '<button class="btn savebtn" type="button" data-save="' + k + '"></button>' +
+          '<div class="copyq"><button type="button" class="btn small" data-copyq="' + k + '">問題文をコピー</button><span class="note" data-copymsg="' + k + '"></span></div>' +
           '<div class="qtext math">' + nl2br(r.q.text) + "</div>" + codeHtml(r.q) + figuresHtml(r.q) +
           "<div>あなたの答え: " + mine + "</div>" +
           (r.ans && useKeyboard(s) && !long && !r.q.choices ? '<div class="rewrite-out small" data-rend="' + k + '"></div>' : "") +
@@ -1203,6 +1272,9 @@
     const swa = document.getElementById("saveWrongAll");
     if (swa) swa.onclick = function () { SV.set(ekey, refs.filter(function (_, k) { return !results[k].ok; }), true); drawSaved(); };
     drawSaved();
+    ctx.app.querySelectorAll("[data-copyq]").forEach(function (b) {
+      b.onclick = function () { const k = Number(b.dataset.copyq); copyText(questionPlain(results[k].q, k + 1), ctx.app.querySelector('[data-copymsg="' + k + '"]')); };
+    });
     ctx.app.querySelectorAll("[data-rself]").forEach(function (b) {
       b.onclick = function () { s.manual[Number(b.dataset.rself)] = b.dataset.v === "1"; const y = window.scrollY; renderResult(s); window.scrollTo(0, y); };
     });

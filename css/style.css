@@ -473,6 +473,10 @@ html.in-exam { font-size: calc(16px * var(--exam-zoom, 1)); }
 .cats.stats .lv-good .bar span { background: var(--ok); }
 .cats.stats .lv-few { opacity: .7; }
 .btn.small { padding: 2px 10px; font-size: .8rem; }
+/* 問題文をコピー */
+.copyq { display: inline-flex; align-items: center; gap: 6px; }
+.qhead .copyq { margin-left: auto; }
+.ans .copyq { margin: 6px 0; }
 .gemini-card .key-input { flex: 1; min-width: 240px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
 .ai-grade h3 { margin: 16px 0 4px; font-size: 1rem; }
 .stats-box .actions { margin: 8px 0 12px; }
