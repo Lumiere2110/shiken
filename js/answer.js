@@ -355,11 +355,31 @@
   // {1, 2} と {2,1,1} は同じ。外側の { } は省略可。( ) は順序対（順番を区別）。
   // 「なし」「∅」「空集合」は空集合 {}。要素どうしの区切りはカンマ・読点。
   function canonSet(raw) {
+    const c = canonSetAll(raw);
+    return c.length ? c[0] : null;
+  }
+  // 入力として考えられる読み方をすべて返す（{1,2} そのもの／外側の { } を省略した書き方 など）
+  function canonSetAll(raw) {
     let s = String(raw || "").normalize("NFKC").replace(/[\s　]+/g, "")
-      .replace(/[、，]/g, ",").replace(/[−–—‐]/g, "-").replace(/なし|空集合|∅|φ|ϕ|Ø/g, "{}").toLowerCase();
-    if (!s) return null;
+      .replace(/[、，;；]/g, ",").replace(/[−–—‐]/g, "-").replace(/[［\[]/g, "{").replace(/[］\]]/g, "}")
+      .replace(/\\\{/g, "{").replace(/\\\}/g, "}").replace(/\\emptyset|\\varnothing/g, "{}")
+      .replace(/なし|無し|空集合|∅|φ|ϕ|Ø/g, "{}").toLowerCase();
+    if (!s) return [];
     // 外側の { } を省略した書き方（例: 2,5 や {1},{2}）も受け付ける
-    return canonParse(s) || canonParse("{" + s + "}");
+    // （そのまま 1 つの集合として読めるときは、外側を補った読み方はしない: ∅ と {∅} を区別するため）
+    const whole = canonParse(s);
+    if (whole) return [whole];
+    const wrapped = canonParse("{" + s + "}");
+    return wrapped ? [wrapped] : [];
+  }
+  // 正解として認める書き方: 正解そのもの・{ } を 1 重多く付けたもの・（要素が集合 1 つだけなら）外側の { } を外したもの。
+  // ただし ∅ と {∅} のように空集合がからむものは区別する
+  function setKeyForms(k) {
+    const out = [k];
+    if (k !== "{}") out.push("{" + k + "}");
+    const m = /^\{(\{.*\})\}$/.exec(k);
+    if (m && m[1] !== "{}" && canonParse(m[1]) === m[1]) out.push(m[1]);
+    return out;
   }
   function canonParse(s) {
     if (s[0] !== "{") return null;
@@ -484,9 +504,12 @@
     }
     if (q.match === "ai") return false; // AI 採点（gradeAI）の結果を使う
     if (q.match === "set") {
-      const a = canonSet(raw);
-      if (a === null) return false;
-      return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(function (k) { return canonSet(k) === a; });
+      const a = canonSetAll(raw);
+      if (!a.length) return false;
+      return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(function (k) {
+        const kc = canonSet(k);
+        return kc !== null && setKeyForms(kc).some(function (f) { return a.indexOf(f) >= 0; });
+      });
     }
     let input = normalize(raw);
     // 不定積分の積分定数（+C）は書いても書かなくてもよい
