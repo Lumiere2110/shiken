@@ -430,6 +430,122 @@
     }
   });
 
+  // =====================================================================
+  // 応用問題（_verify は検算用。答えを別の方法で計算して確かめる）
+  // =====================================================================
+  const A1 = "応用：固有値と対角化", A2 = "応用：行列の応用", A3 = "応用：文字を含む行列";
+  function W(q, verify) { q._verify = verify; return q; }
+  function nearN(a, b) { return Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(b)); }
+  function fracVal(f) { return isF(f) ? f.p / f.q : f; }
+
+  add2(A1, "Aⁿ の一般項（n の式）", function () {
+    let d; do { d = distinct(2, -2, 3); } while (d.indexOf(0) >= 0);
+    const r = fromEigen(d, 6), Pi = invUni(r.P);
+    let i, j, c;
+    do { // (A^n)_ij = c0 λ0^n + c1 λ1^n（いつも 0 になる成分は選ばない）
+      i = rint(0, 1); j = rint(0, 1);
+      c = [0, 1].map(function (m) { return r.P[i][m] * Pi[m][j]; });
+    } while (!c[0] && !c[1]);
+    const term = function (co, l, first) { if (!co) return ""; const s = co < 0 ? "-" : first ? "" : "+"; return s + (Math.abs(co) === 1 ? "" : Math.abs(co) + "*") + "(" + l + ")^n"; };
+    const str = (term(c[0], d[0], true) + term(c[1], d[1], !c[0])) || "0";
+    const tex = str.replace(/\*/g, "\\cdot ").replace(/\((-?\d+)\)\^n/g, function (_, l) { return (Number(l) < 0 ? "(" + l + ")" : l) + "^{n}"; });
+    return W(Q("$A = " + mtex(r.A) + "$ のとき、$A^n$ の $(" + (i + 1) + ", " + (j + 1) + ")$ 成分を $n$ の式で求めよ（$3^n$ は 3^n と書く）。", str, "$" + tex + "$",
+      "固有値 $" + d.join(",\\ ") + "$ で $A = PDP^{-1}$（$P = " + mtex(r.P) + "$）と対角化し、$A^n = PD^nP^{-1}$ を計算する。", "expr"),
+      function (f) { for (let n = 1; n <= 5; n++) { if (!nearN(f(n), pow(r.A, n)[i][j])) return false; } return true; });
+  });
+  add2(A1, "複素数の固有値", function () {
+    const a = rint(-3, 4), b = rint(1, 4), A = [[a, b], [-b, a]];
+    const z = function (s) { return (a ? a : "") + (s < 0 ? "-" : a ? "+" : "") + (b === 1 ? "" : b) + "i"; };
+    const disp = "$" + (a ? a + " " : "") + "\\pm " + (b === 1 ? "" : b) + "i$";
+    return W(Q("次の行列 $A$ の固有値をすべて求めよ（虚数単位は i）。$$A = " + mtex(A) + "$$", z(1) + ", " + z(-1), disp,
+      "$\\det(A - \\lambda I) = (" + a + " - \\lambda)^2 + " + b * b + " = 0$ より $\\lambda = " + a + " \\pm " + b + "i$（6.7 の型）。", "expr"), null);
+  });
+  add2(A1, "3×3 の直交対角化（正規化した固有ベクトル）", function () {
+    const a = rint(-2, 3), b = pick([-2, -1, 1, 2]);
+    const A = [0, 1, 2].map(function (i) { return [0, 1, 2].map(function (j) { return (i === j ? a : 0) + b; }); });
+    return W(Q("実対称行列 $A = " + mtex(A) + "$ を直交行列で対角化する。固有値 $" + (a + 3 * b) + "$ に対応する長さ 1 の固有ベクトルを求めよ（符号はどちらでもよい）。", "(1/sqrt(3),1/sqrt(3),1/sqrt(3))", "$\\pm\\frac{1}{\\sqrt{3}}" + vtex([1, 1, 1]) + "$",
+      "$A = " + a + "I + " + b + "J$（$J$ は全成分 1）。$J" + vtex([1, 1, 1]) + " = 3" + vtex([1, 1, 1]) + "$ なので固有値 $" + (a + 3 * b) + "$ の固有ベクトルは $(1,1,1)$ 方向。長さ $\\sqrt{3}$ で割る。", "unitvec"), null);
+  });
+  add2(A1, "トレースと Aⁿ", function () {
+    const d = distinct(3, -2, 3), r = fromEigen(d, 8), n = rint(2, 4);
+    const v = d.reduce(function (s, x) { return s + Math.pow(x, n); }, 0);
+    return W(Q("行列 $A = " + mtex(r.A) + "$ の固有値は $" + d.join(",\\ ") + "$ である。$\\mathrm{tr}(A^{" + n + "})$ を求めよ。", String(v), "$" + v + "$",
+      "$A^{" + n + "}$ の固有値は $\\lambda^{" + n + "}$ なので、$\\mathrm{tr}(A^{" + n + "}) = " + d.map(function (x) { return "(" + x + ")^{" + n + "}"; }).join(" + ") + "$。$A^{" + n + "}$ を計算しなくてよい。", "expr"),
+      function (x) { return nearN(x, trace(pow(r.A, n))); });
+  });
+  add2(A1, "固有値・固有ベクトルから行列を作る", function () {
+    const d = distinct(2, -3, 4), r = fromEigen(d, 9);
+    return W(Q("$2 \\times 2$ 行列 $A$ は、固有値 $" + d[0] + "$ の固有ベクトル $" + vtex(col(r.P, 0)) + "$、固有値 $" + d[1] + "$ の固有ベクトル $" + vtex(col(r.P, 1)) + "$ をもつ。$A$ を求めよ" + MATRIX_NOTE + "。", mstr(r.A), "$" + mtex(r.A) + "$",
+      "$P = " + mtex(r.P) + "$、$D = " + mtex(diag(d)) + "$ として $A = PDP^{-1}$。", "matrix"),
+      function (M) { return [0, 1].every(function (k) { const v = col(r.P, k); const Av = mul(M, v.map(function (x) { return [x]; })); return Av.every(function (row, m) { return nearN(row[0], d[k] * v[m]); }); }); });
+  });
+
+  add2(A2, "漸化式と行列", function () {
+    let r1, r2; do { r1 = rint(-2, 3); r2 = rint(-2, 3); } while (r1 === r2 || !r1 || !r2);
+    const p = r1 + r2, qq = -r1 * r2, a1 = rint(-2, 3), a2 = rint(-2, 4), n = rint(7, 10);
+    const seq = [a1, a2]; while (seq.length < n) seq.push(p * seq[seq.length - 1] + qq * seq[seq.length - 2]);
+    const rec = "a_{n+2} = " + (p ? (p === 1 ? "" : p === -1 ? "-" : p) + "a_{n+1}" : "") + (qq ? (qq > 0 && p ? " + " : qq < 0 ? " - " : "") + (Math.abs(qq) === 1 ? "" : Math.abs(qq)) + "a_n" : "");
+    return W(Q("数列 $\\{a_n\\}$ が $a_1 = " + a1 + "$、$a_2 = " + a2 + "$、$" + rec + "$ を満たすとき、$a_{" + n + "}$ を求めよ。", String(seq[n - 1]), "$" + seq[n - 1] + "$",
+      "$\\binom{a_{n+2}}{a_{n+1}} = " + mtex([[p, qq], [1, 0]]) + "\\binom{a_{n+1}}{a_n}$。この行列の固有値は $" + r1 + ",\\ " + r2 + "$ なので $a_n = \\alpha(" + r1 + ")^{n} + \\beta(" + r2 + ")^{n}$ の形になる（直接計算してもよい）。", "expr"),
+      function (x) { let s = [a1, a2]; for (let k = 2; k < n; k++) s.push(p * s[k - 1] + qq * s[k - 2]); return nearN(x, s[n - 1]); });
+  });
+  add2(A2, "マルコフ連鎖の定常状態", function () {
+    const den = pick([4, 5, 6, 8, 10]), pn = rint(1, den - 1), qn = rint(1, den - 1), p = F(pn, den), q2 = F(qn, den);
+    const s = F(qn, pn + qn), t = F(pn, pn + qn);
+    const T = [[F(den - pn, den), q2], [p, F(den - qn, den)]];
+    return W(Q("2 つの状態の割合 $\\binom{x_{k}}{y_{k}}$ が $\\binom{x_{k+1}}{y_{k+1}} = T\\binom{x_k}{y_k}$、$T = " + mtex(T) + "$ で変化する。$x + y = 1$ で $T\\binom{x}{y} = \\binom{x}{y}$ となる定常状態 $(x, y)$ を求めよ。", vstr([s, t]), "$(x, y) = (" + tx(s) + ", " + tx(t) + ")$",
+      "固有値 1 の固有ベクトルを求め、成分の和が 1 になるようにする。$-" + tx(p) + "x + " + tx(q2) + "y = 0$ より $x : y = " + tx(q2) + " : " + tx(p) + "$。", "vec"),
+      function (v) { const x = v[0], y = v[1]; return nearN(x + y, 1) && nearN((1 - pn / den) * x + (qn / den) * y, x); });
+  });
+  add2(A2, "ケーリー・ハミルトンと逆行列", function () {
+    let A; do { A = [[rint(-3, 4), rint(-3, 4)], [rint(-3, 4), rint(-3, 4)]]; } while (!det(A));
+    const t = trace(A), de = det(A), p = F(-1, de), qq = F(t, de);
+    return W(Q("$A = " + mtex(A) + "$ について、$A^{-1} = pA + qI$ となる $(p, q)$ を求めよ（$(1, 2)$ のように書く。分数は 1/2）。", vstr([p, qq]), "$(p, q) = (" + tx(p) + ", " + tx(qq) + ")$",
+      ("$A^2 - (" + t + ")A + (" + de + ")I = O$（ケーリー・ハミルトン）の両辺に $A^{-1}$ を掛けて $A - (" + t + ")I + (" + de + ")A^{-1} = O$。よって $A^{-1} = -\\frac{1}{" + de + "}A + \\frac{" + t + "}{" + de + "}I$。"), "vec"),
+      function (v) { const M = [[v[0] * A[0][0] + v[1], v[0] * A[0][1]], [v[0] * A[1][0], v[0] * A[1][1] + v[1]]]; const I2 = mul(A, M); return nearN(I2[0][0], 1) && nearN(I2[1][1], 1) && nearN(I2[0][1], 0) && nearN(I2[1][0], 0); });
+  });
+  add2(A2, "2次形式の最大値・最小値", function () {
+    const s = sym2(), A = s.A, mx = Math.random() < 0.5;
+    const term = function (co, v, first) { if (!co) return ""; const sg = co < 0 ? " - " : first ? "" : " + "; return sg + (Math.abs(co) === 1 ? "" : Math.abs(co)) + v; };
+    const qf = (term(A[0][0], "x^2", true) + term(2 * A[0][1], "xy", !A[0][0]) + term(A[1][1], "y^2", !A[0][0] && !A[0][1])) || "0";
+    const v = mx ? Math.max(s.l[0], s.l[1]) : Math.min(s.l[0], s.l[1]);
+    return W(Q("$x^2 + y^2 = 1$ のとき、$q(x, y) = " + qf + "$ の" + (mx ? "最大値" : "最小値") + "を求めよ。", String(v), "$" + v + "$",
+      "$q$ の行列の固有値は $" + sortNum(s.l).join(",\\ ") + "$。直交変換で $q = \\lambda_1X^2 + \\lambda_2Y^2$（$X^2 + Y^2 = 1$）となるので、" + (mx ? "最大値は大きいほうの固有値" : "最小値は小さいほうの固有値") + "。", "expr"),
+      function (x) { let best = mx ? -Infinity : Infinity; for (let k = 0; k < 3600; k++) { const th = k * Math.PI / 1800, c = Math.cos(th), sn = Math.sin(th); const val = A[0][0] * c * c + 2 * A[0][1] * c * sn + A[1][1] * sn * sn; best = mx ? Math.max(best, val) : Math.min(best, val); } return Math.abs(x - best) < 1e-4; });
+  });
+
+  add2(A3, "文字を含む行列式", function () {
+    const a = pick([1, 2, 3, -1, -2]);
+    const M = [["x", a, a], [a, "x", a], [a, a, "x"]];
+    const str = "(x+" + 2 * a + ")*(x-" + a + ")^2";
+    const tex = "(x " + (2 * a > 0 ? "+ " + 2 * a : "- " + -2 * a) + ")(x " + (a > 0 ? "- " + a : "+ " + -a) + ")^2";
+    return W(Q("次の行列式を $x$ の式で求めよ（因数分解した形でも展開した形でもよい）。$$" + mtex(M).replace(/pmatrix/g, "vmatrix") + "$$", str.replace(/\+-/g, "-").replace(/--/g, "+"), "$" + tex + "$",
+      "全部の行を第 1 行に足すと第 1 行がすべて $x + " + 2 * a + "$ になるので、それをくくり出してから各行から第 1 行の " + a + " 倍を引く。", "expr"),
+      function (f) { return [0.7, 1.9, -1.3].every(function (x) { return nearN(f(x), det([[x, a, a], [a, x, a], [a, a, x]])); }); });
+  });
+  add2(A3, "解をもたないための条件", function () {
+    for (;;) {
+      const r1 = [1, rint(-2, 3), rint(-2, 3)], r2 = [rint(-2, 2), rint(-2, 3), rint(-2, 3)];
+      if (det([r1, r2, [0, 0, 1]]) === 0 && det([r1, r2, [0, 1, 0]]) === 0 && det([r1, r2, [1, 0, 0]]) === 0) continue;
+      const s = pick([1, -1, 2]), t = pick([1, -1, 1, 2]);
+      const k0 = s * r1[2] + t * r2[2];
+      const r3 = [s * r1[0] + t * r2[0], s * r1[1] + t * r2[1], "k"];
+      const b1 = rint(-3, 3), b2 = rint(-3, 3), b3 = s * b1 + t * b2 + pick([1, 2, -1]);
+      const row = function (r, b) { const vs = ["x", "y", "z"]; let st = "", first = true; r.forEach(function (c, j) { if (c === 0) return; if (c === "k") { st += (first ? "" : " + ") + "k" + vs[j]; first = false; return; } st += (c < 0 ? " - " : first ? "" : " + ") + (Math.abs(c) === 1 ? "" : Math.abs(c)) + vs[j]; first = false; }); return st + " &= " + b; };
+      if (det([r1, r2, [r3[0], r3[1], k0]]) !== 0) continue;
+      return W(Q("次の連立1次方程式が解をもたないような定数 $k$ の値を求めよ。$$\\begin{aligned} " + row(r1, b1) + " \\\\ " + row(r2, b2) + " \\\\ " + row(r3, b3) + " \\end{aligned}$$", String(k0), "$k = " + k0 + "$",
+        "係数行列の行列式が 0 になる $k$ を求めると $k = " + k0 + "$。このとき第 3 式の左辺は（第 1 式）×" + s + " +（第 2 式）×" + t + " と同じになるが、右辺が一致しないので解なし。", "expr"),
+        function (x) { return nearN(det([r1, r2, [r3[0], r3[1], x]]), 0); });
+    }
+  });
+  add2(A3, "階数が変わる文字の値", function () {
+    const rank1 = Math.random() < 0.5;
+    const M = [[1, "a", 1], ["a", 1, 1], [1, 1, "a"]];
+    return W(Q("次の行列の階数が " + (rank1 ? 1 : 2) + " になるような $a$ の値を求めよ。$$" + mtex(M) + "$$", rank1 ? "1" : "-2", "$a = " + (rank1 ? 1 : -2) + "$",
+      "行列式は $-(a - 1)^2(a + 2)$。$a = 1$ ではすべての行が $(1, 1, 1)$ で階数 1、$a = -2$ では行列式が 0 で階数 2、それ以外は階数 3。", "expr"),
+      function (x) { const m = [[1, x, 1], [x, 1, 1], [1, 1, x]].map(function (r) { return r.map(function (y) { return Math.round(y * 1e6) / 1e6; }); }); return rankOf(m.map(function (r) { return r.map(function (y) { return Math.round(y); }); })) === (rank1 ? 1 : 2) && Number.isInteger(x); });
+  });
+
   registerExam({
     format: "answer",
     title: "線形代数",

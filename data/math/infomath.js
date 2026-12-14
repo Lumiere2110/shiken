@@ -382,6 +382,150 @@
     } }
   ];
 
+  // =====================================================================
+  // 応用問題（_verify は検算用。総当たりなど別の方法で答えを確かめる）
+  // =====================================================================
+  function comb(n, k) { if (k < 0 || k > n) return 0; let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return Math.round(r); }
+  function gcd(a, b) { while (b) { const t = a % b; a = b; b = t; } return a; }
+  function NUM(text, v, expl, verify) { return { text: text, answer: String(v), answerDisplay: "$" + v + "$", explanation: expl, _verify: verify }; }
+  function allMaps(m, n) { const out = []; const f = []; (function rec(i) { if (i === m) { out.push(f.slice()); return; } for (let y = 0; y < n; y++) { f[i] = y; rec(i + 1); } })(0); return out; }
+  function partitions(n) { // 集合 {0..n-1} の分割（総当たり）
+    const res = []; (function rec(i, blocks) { if (i === n) { res.push(blocks.map(function (b) { return b.slice(); })); return; }
+      blocks.forEach(function (b) { b.push(i); rec(i + 1, blocks); b.pop(); }); blocks.push([i]); rec(i + 1, blocks); blocks.pop(); })(0, []);
+    return res;
+  }
+  function closure(U, R, refl, sym) { // 反射・対称・推移閉包（到達可能性で求める）
+    const adj = {}; U.forEach(function (x) { adj[x] = []; });
+    R.forEach(function (p) { adj[p[0]].push(p[1]); if (sym) adj[p[1]].push(p[0]); });
+    const out = [];
+    U.forEach(function (x) {
+      const seen = {}, st = adj[x].slice();
+      while (st.length) { const y = st.pop(); if (seen[y]) continue; seen[y] = true; adj[y].forEach(function (z) { st.push(z); }); }
+      if (refl) seen[x] = true;
+      U.forEach(function (y) { if (seen[y]) out.push([x, y]); });
+    });
+    return out;
+  }
+  const B1 = "応用：数え上げ", B2 = "応用：関係と閉包", B3 = "応用：束と写像";
+  function AQ(cat, type, gen) { questions.push({ category: cat, type: type, generate: gen }); }
+
+  AQ(B1, "全射の個数", function () {
+    const n = rint(2, 4), m = rint(n, 5);
+    let v = 0; for (let k = 0; k <= n; k++) v += (k % 2 ? -1 : 1) * comb(n, k) * Math.pow(n - k, m);
+    return NUM("要素数 " + m + " の集合 $A$ から要素数 " + n + " の集合 $B$ への全射は何個あるか。", v,
+      "包除原理：すべての写像 $" + n + "^{" + m + "}$ 個から、$B$ のどれかの要素に写らないものを除く。$\\sum_{k=0}^{" + n + "} (-1)^k \\binom{" + n + "}{k} (" + n + " - k)^{" + m + "} = " + v + "$。",
+      function (x) { return x === allMaps(m, n).filter(function (f) { return new Set(f).size === n; }).length; });
+  });
+  AQ(B1, "包除原理", function () {
+    const U = range(1, 30), A = sample(U, rint(8, 14)), B = sample(U, rint(8, 14)), Cc = sample(U, rint(8, 14));
+    const I = function () { const sets = Array.prototype.slice.call(arguments); return sets[0].filter(function (x) { return sets.every(function (s) { return s.indexOf(x) >= 0; }); }).length; };
+    const v = uniqSorted(A.concat(B, Cc)).length;
+    return NUM("有限集合 $A, B, C$ について $|A| = " + A.length + ",\\ |B| = " + B.length + ",\\ |C| = " + Cc.length + ",\\ |A \\cap B| = " + I(A, B) + ",\\ |B \\cap C| = " + I(B, Cc) + ",\\ |A \\cap C| = " + I(A, Cc) + ",\\ |A \\cap B \\cap C| = " + I(A, B, Cc) + "$ のとき、$|A \\cup B \\cup C|$ を求めよ。", v,
+      "$|A \\cup B \\cup C| = |A| + |B| + |C| - |A \\cap B| - |B \\cap C| - |A \\cap C| + |A \\cap B \\cap C|$。",
+      function (x) { return x === A.length + B.length + Cc.length - I(A, B) - I(B, Cc) - I(A, Cc) + I(A, B, Cc); });
+  });
+  AQ(B1, "同値関係の個数", function () {
+    const n = rint(2, 5), bell = [1, 1, 2, 5, 15, 52][n];
+    return NUM("要素数 " + n + " の集合上の同値関係は全部で何個あるか。", bell,
+      "同値関係は集合の分割（同値類への分け方）と 1 対 1 に対応する。分割の個数（ベル数）を数える。",
+      function (x) { return x === partitions(n).length; });
+  });
+  AQ(B1, "鳩の巣原理", function () {
+    const k = rint(0, 2);
+    if (k === 0) { const t = rint(2, 5); return NUM("何人集まれば、誕生月が同じ人が必ず " + t + " 人以上いるといえるか。最も少ない人数を答えよ。", 12 * (t - 1) + 1,
+      "鳩の巣原理：12 か月それぞれに " + (t - 1) + " 人ずつなら " + 12 * (t - 1) + " 人で全員違えられるので、あと 1 人で必ず " + t + " 人の月ができる。", function (x) { return x === 12 * (t - 1) + 1; }); }
+    if (k === 1) { const n = 2 * rint(3, 10); return NUM("$\\{1, 2, \\dots, " + n + "\\}$ から異なる数をいくつか選ぶ。和が " + (n + 1) + " になる 2 数が必ず含まれるようにするには、最低何個選べばよいか。", n / 2 + 1,
+      "和が " + (n + 1) + " になる組 $\\{1, " + n + "\\}, \\{2, " + (n - 1) + "\\}, \\dots$ は " + n / 2 + " 組。各組から 1 つずつなら " + n / 2 + " 個まで避けられるので、" + (n / 2 + 1) + " 個で必ず 1 組そろう。",
+      function (x) { // 総当たり：x 個どれを選んでも組が含まれ、x-1 個では避けられる
+        const ok = function (cnt) { let all = true; (function rec(s, arr) { if (!all) return; if (arr.length === cnt) { if (!arr.some(function (a) { return arr.indexOf(n + 1 - a) >= 0 && a !== n + 1 - a; })) all = false; return; } for (let v = s; v <= n; v++) { arr.push(v); rec(v + 1, arr); arr.pop(); } })(1, []); return all; };
+        return n <= 10 ? ok(x) && !ok(x - 1) : x === n / 2 + 1; }); }
+    const m = rint(3, 7);
+    return NUM("整数をいくつか集める。どんな整数を集めても「" + (m - 1) + " で割った余りが等しい 2 数」が必ず含まれるようにするには、最低何個集めればよいか。", m,
+      (m - 1) + " で割った余りは " + (m - 1) + " 通りなので、" + m + " 個あれば鳩の巣原理で必ず 2 つが同じ余りになる。", function (x) { return x === m; });
+  });
+  AQ(B1, "条件つきの部分集合の個数", function () {
+    const n = rint(4, 8), k = rint(1, n - 1), U = range(1, n), a = rint(1, n);
+    if (Math.random() < 0.5) return NUM("$\\{1, 2, \\dots, " + n + "\\}$ の部分集合のうち、要素数が " + k + " で " + a + " を含むものは何個あるか。", comb(n - 1, k - 1),
+      a + " を入れて、残り " + (n - 1) + " 個から " + (k - 1) + " 個選ぶので $\\binom{" + (n - 1) + "}{" + (k - 1) + "}$。",
+      function (x) { let c = 0; for (let m = 0; m < (1 << n); m++) { const S = U.filter(function (_, i) { return (m >> i) & 1; }); if (S.length === k && S.indexOf(a) >= 0) c++; } return x === c; });
+    let b; do { b = rint(1, n); } while (b === a);
+    return NUM("$\\{1, 2, \\dots, " + n + "\\}$ の部分集合のうち、" + a + " を含み " + b + " を含まないものは何個あるか。", Math.pow(2, n - 2),
+      "残り " + (n - 2) + " 個の要素はそれぞれ入れる・入れないの 2 通りなので $2^{" + (n - 2) + "}$。",
+      function (x) { let c = 0; for (let m = 0; m < (1 << n); m++) { const S = U.filter(function (_, i) { return (m >> i) & 1; }); if (S.indexOf(a) >= 0 && S.indexOf(b) < 0) c++; } return x === c; });
+  });
+
+  AQ(B2, "推移的閉包", function () {
+    const U = range(1, 4);
+    let R; do { R = []; U.forEach(function (x) { U.forEach(function (y) { if (x !== y && Math.random() < 0.22) R.push([x, y]); }); }); } while (R.length < 2);
+    R = sortPairs(R);
+    // 答え：合成をくり返して閉包を作る
+    let T = R.slice(), ch = true;
+    while (ch) { ch = false; T.slice().forEach(function (p) { T.slice().forEach(function (q) { if (p[1] === q[0] && !hasPair(T, p[0], q[1])) { T.push([p[0], q[1]]); ch = true; } }); }); }
+    return Object.assign(SET("集合 $U = \\{1, 2, 3, 4\\}$ 上の2項関係 $R = " + pairsTex(R) + "$ の推移的閉包（$R$ を含む最小の推移的な関係）を求めよ。", pairsAns(T),
+      "$x \\to y \\to z$ とたどれる組 $(x, z)$ を、新しい組が増えなくなるまで加える。"), { _verifySet: function () { return pairsStr(sortPairs(closure(U, R, false, false))); } });
+  });
+  AQ(B2, "関係から生成される同値関係", function () {
+    const n = rint(5, 7), U = range(1, n);
+    const R = []; for (let k = 0; k < rint(2, 4); k++) { const x = rint(1, n), y = rint(1, n); if (x !== y && !hasPair(R, x, y)) R.push([x, y]); }
+    // 答え：Union-Find で同値類
+    const par = {}; U.forEach(function (x) { par[x] = x; });
+    const find = function (x) { while (par[x] !== x) x = par[x]; return x; };
+    R.forEach(function (p) { par[find(p[0])] = find(p[1]); });
+    const g = {}; U.forEach(function (x) { (g[find(x)] = g[find(x)] || []).push(x); });
+    const classes = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return a[0] - b[0]; });
+    return Object.assign(SET("集合 $U = " + setTex(U) + "$ 上で、$R = " + pairsTex(sortPairs(R)) + "$ を含む最小の同値関係を作る。その同値類全体の集合（商集合）を求めよ。", { str: setsStr(classes), tex: setsTex(classes) },
+      "反射・対称・推移の 3 つの閉包をとる。つながっている要素どうしが同じ同値類になる（つながりのない要素は 1 つだけの同値類）。"),
+      { _verifySet: function () { const C = closure(U, R, true, true); const cls = []; U.forEach(function (x) { const c = U.filter(function (y) { return hasPair(C, x, y); }); if (!cls.some(function (d) { return d[0] === c[0]; })) cls.push(c); }); return setsStr(cls.sort(function (a, b) { return a[0] - b[0]; })); } });
+  });
+  AQ(B2, "関係の性質（応用）", function () {
+    const items = [
+      ["$\\mathbb{Z}$ 上で $x \\mathrel{R} y \\iff x - y$ は偶数", [0, 1, 3]],
+      ["$\\mathbb{N}$ 上で $x \\mathrel{R} y \\iff x \\mid y$", [0, 2, 3]],
+      ["$\\mathbb{N}$ 上で $x \\mathrel{R} y \\iff x < y$", [2, 3]],
+      ["$\\mathbb{Z}$ 上で $x \\mathrel{R} y \\iff |x - y| \\le 1$", [0, 1]],
+      ["$\\mathbb{N}$ 上で $x \\mathrel{R} y \\iff x + y$ は奇数", [1]],
+      ["$\\mathbb{Z}$ 上で $x \\mathrel{R} y \\iff xy \\ge 0$", [0, 1]],
+      ["$\\mathcal{P}(\\{1,2,3\\})$ 上で $X \\mathrel{R} Y \\iff X \\subseteq Y$", [0, 2, 3]],
+      ["$\\mathbb{Z}$ 上で $x \\mathrel{R} y \\iff x = y$", [0, 1, 2, 3]]
+    ];
+    const it = pick(items);
+    return CHOICES_ALL(it[0] + " とする。$R$ が満たす性質をすべて選べ。", ["反射律", "対称律", "反対称律", "推移律"], it[1],
+      "反例を 1 つ見つければその性質は成り立たない。例：$xy \\ge 0$ は $1 \\cdot 0 \\ge 0$、$0 \\cdot (-1) \\ge 0$ だが $1 \\cdot (-1) < 0$ なので推移律が成り立たない。");
+  });
+
+  AQ(B3, "約数の束の上限・下限", function () {
+    const N = pick([12, 18, 24, 30, 36, 60, 72, 84, 90]), D = divisors(N), X = sample(D, 2), up = Math.random() < 0.5;
+    const v = up ? X[0] * X[1] / gcd(X[0], X[1]) : gcd(X[0], X[1]);
+    return NUM("$N = " + N + "$ の正の約数全体の集合 $D_{" + N + "}$ に、$x \\le y \\iff x \\mid y$ で順序を定める。$" + (up ? "\\sup" : "\\inf") + "\\{" + X[0] + ", " + X[1] + "\\}$ を求めよ。", v,
+      "約数の束では、上限 $\\sup\\{x, y\\}$ は最小公倍数、下限 $\\inf\\{x, y\\}$ は最大公約数。",
+      function (x) { return x === (up ? sup(D, X) : inf(D, X)); });
+  });
+  AQ(B3, "補元", function () {
+    const N = pick([30, 42, 66, 70, 12, 18, 20, 36, 60]), D = divisors(N), a = pick(D.slice(1, -1));
+    const comp = D.filter(function (b) { return gcd(a, b) === 1 && a * b / gcd(a, b) === N; });
+    return Object.assign(SET("$D_{" + N + "}$（" + N + " の正の約数全体、$x \\le y \\iff x \\mid y$）は最小元 1、最大元 " + N + " の束である。" + a + " の補元をすべて求めよ（ない場合は「なし」）。",
+      setAns(comp), "$a$ の補元 $b$ は $\\inf\\{a, b\\} = 1$（最大公約数 1）かつ $\\sup\\{a, b\\} = " + N + "$（最小公倍数 " + N + "）を満たす要素。"),
+      { _verifySet: function () { return setStr(D.filter(function (b) { return inf(D, [a, b]) === 1 && sup(D, [a, b]) === N; })); } });
+  });
+  AQ(B3, "べき集合のハッセ図", function () {
+    const n = rint(2, 5);
+    return NUM("$\\mathcal{P}(\\{1, 2, \\dots, " + n + "\\})$ に包含関係 $\\subseteq$ で順序を定める。ハッセ図の線分（辺）は何本あるか。", n * Math.pow(2, n - 1),
+      "$X$ と $X \\cup \\{a\\}$（$a \\notin X$）が結ばれる。各部分集合から追加できる要素の数を足すと $n \\cdot 2^{n-1}$。",
+      function (x) { let c = 0; for (let a = 0; a < (1 << n); a++) for (let b = 0; b < (1 << n); b++) if ((a & b) === a && a !== b) { const d = b & ~a; if ((d & (d - 1)) === 0) c++; } return x === c; });
+  });
+  AQ(B3, "合成写像の性質", function () {
+    const items = [
+      ["$g \\circ f$ が単射ならば、$f$ は単射である。", true, "$f(x_1) = f(x_2)$ なら $g(f(x_1)) = g(f(x_2))$、$g \\circ f$ が単射なので $x_1 = x_2$。"],
+      ["$g \\circ f$ が単射ならば、$g$ は単射である。", false, "反例：$f: \\{1\\} \\to \\{1, 2\\}$, $f(1) = 1$、$g(1) = g(2) = 1$。$g \\circ f$ は単射だが $g$ は単射でない。"],
+      ["$g \\circ f$ が全射ならば、$g$ は全射である。", true, "$g \\circ f$ の値はすべて $g$ の値なので、$g$ も終域のすべての要素に届く。"],
+      ["$g \\circ f$ が全射ならば、$f$ は全射である。", false, "反例：$f: \\{1\\} \\to \\{1, 2\\}$、$g(1) = g(2) = 1$ で $g \\circ f$ は全射だが $f$ は全射でない。"],
+      ["$f, g$ がともに全単射ならば、$g \\circ f$ も全単射で $(g \\circ f)^{-1} = f^{-1} \\circ g^{-1}$。", true, "単射・全射はそれぞれ合成で保たれる。逆写像は逆順に合成する。"],
+      ["$f$ が単射で $g$ が全射ならば、$g \\circ f$ は全単射である。", false, "反例：$f: \\{1\\} \\to \\{1, 2\\}$ は単射、$g = \\mathrm{id}$ は全射だが $g \\circ f$ は全射でない。"]
+    ];
+    const it = pick(items);
+    return CHOICE("写像 $f: A \\to B$、$g: B \\to C$ について、次の命題は正しいか。" + it[0], ["正しい", "正しくない"], [it[1] ? 0 : 1], it[2]);
+  });
+
   registerExam({
     format: "answer",
     title: "情報数学",

@@ -437,6 +437,126 @@
       prog("char str[100];\nint i;\n\n" + C`printf("文字列を入力してください。\n");` + "\n" + C`scanf_s("%s", str, 100);` + "\nfor (i = 0; str[i] != '\\0'; i++) {\n    if (str[i] == 'a') {\n        str[i] = 'b';\n    }\n}\n" + C`printf("%sに置きかえました。\n", str);`), "1 文字ずつ調べ、'a' なら 'b' を代入する。");
   });
 
+  // =====================================================================
+  // 応用問題（授業で習った範囲：繰り返し・配列・文字列を組み合わせたアルゴリズム）
+  // =====================================================================
+  const AC1 = "応用：アルゴリズム", AC2 = "応用：配列の処理", AC3 = "応用：文字列の処理";
+  function gcdJs(a, b) { while (b) { const t = a % b; a = b; b = t; } return a; }
+
+  add(AC1, "ユークリッドの互除法", function () {
+    const a = rint(30, 300), b = rint(10, 200);
+    let x = a, y = b, steps = 0; while (y !== 0) { const t = x % y; x = y; y = t; steps++; }
+    if (Math.random() < 0.5) return OUT("次のプログラムを実行する。", prog("int a = " + a + ", b = " + b + ";\nint r;\n\nwhile (b != 0) {\n    r = a % b;\n    a = b;\n    b = r;\n}\n" + C`printf("%d\n", a);`), gcdJs(a, b) + "\n",
+      "ユークリッドの互除法：$a$ を $b$ で割った余りで置きかえていくと、最後に残った $a$ が最大公約数。");
+    return OUT("次のプログラムを実行する（ループが何回まわるかを数える）。", prog("int a = " + a + ", b = " + b + ";\nint r, count = 0;\n\nwhile (b != 0) {\n    r = a % b;\n    a = b;\n    b = r;\n    count++;\n}\n" + C`printf("%d %d\n", a, count);`), gcdJs(a, b) + " " + steps + "\n",
+      "1 回ごとに (a, b) → (b, a % b) と変わる。b が 0 になるまでの回数と、そのときの a（最大公約数）を表示する。");
+  });
+  add(AC1, "2進数への変換", function () {
+    const n = rint(5, 200);
+    return OUT("次のプログラムを実行する。", prog("int n = " + n + ";\nint bit[32];\nint i = 0;\n\nwhile (n > 0) {\n    bit[i] = n % 2;\n    n = n / 2;\n    i++;\n}\nfor (i = i - 1; i >= 0; i--) {\n    " + C`printf("%d", bit[i]);` + "\n}\n" + C`printf("\n");`), n.toString(2) + "\n",
+      "2 で割った余りを下の桁から配列にためて、最後に逆順に表示すると 2 進数になる。");
+  });
+  add(AC1, "フィボナッチ数列", function () {
+    const n = rint(6, 12), a0 = pick([0, 1]);
+    const f = [a0, 1]; while (f.length < n) f.push(f[f.length - 1] + f[f.length - 2]);
+    return OUT("次のプログラムを実行する。", prog("int a = " + a0 + ", b = 1, c;\nint i;\n\n" + C`printf("%d %d ", a, b);` + "\nfor (i = 3; i <= " + n + "; i++) {\n    c = a + b;\n    " + C`printf("%d ", c);` + "\n    a = b;\n    b = c;\n}\n" + C`printf("\n");`), f.join(" ") + "\n",
+      "直前の 2 つの和を表示して、a, b を 1 つずつずらす。全部で " + n + " 個表示される。");
+  });
+  add(AC1, "約数と完全数", function () {
+    const n = pick([6, 12, 18, 20, 24, 28, 30, 36, 45, 48]);
+    const ds = []; for (let i = 1; i < n; i++) if (n % i === 0) ds.push(i);
+    const s = ds.reduce(function (x, y) { return x + y; }, 0);
+    return OUT("次のプログラムを実行する。", prog("int n = " + n + ";\nint i, sum = 0;\n\nfor (i = 1; i < n; i++) {\n    if (n % i == 0) {\n        " + C`printf("%d ", i);` + "\n        sum += i;\n    }\n}\n" + C`printf("\n%d\n", sum);` + "\nif (sum == n) {\n    " + C`printf("完全数\n");` + "\n}"),
+      ds.join(" ") + "\n" + s + "\n" + (s === n ? "完全数\n" : ""), "n 未満の約数を表示して足す。約数の和が n に等しい数を完全数という（6, 28 など）。");
+  });
+  add(AC1, "アルゴリズムの穴埋め", function () {
+    const k = rint(0, 2);
+    if (k === 0) return FILL("最大公約数を求めるユークリッドの互除法。空欄【A】に入る式を答えよ。", prog("int a = 84, b = 36, r;\n\nwhile (b != 0) {\n    r = 【A】;\n    a = b;\n    b = r;\n}\n" + C`printf("%d\n", a);`), ["a % b", "a%b"], "a を b で割った余り。");
+    if (k === 1) return FILL("1 から n までのうち、3 の倍数でも 5 の倍数でもない数の個数を数えたい。空欄【A】に入る条件を答えよ。", prog("int n = 30, i, count = 0;\n\nfor (i = 1; i <= n; i++) {\n    if (【A】) {\n        count++;\n    }\n}\n" + C`printf("%d\n", count);`),
+      ["i % 3 != 0 && i % 5 != 0", "i%3!=0&&i%5!=0", "i % 5 != 0 && i % 3 != 0", "!(i % 3 == 0 || i % 5 == 0)", "i % 15 != 0 && i % 3 != 0 && i % 5 != 0"], "「3 の倍数でない」かつ「5 の倍数でない」。");
+    return FILL("数の桁の和を求めたい（例: 1234 → 10）。空欄【A】に入る式を答えよ。", prog("int num = 1234, sum = 0;\n\nwhile (num > 0) {\n    sum += 【A】;\n    num = num / 10;\n}\n" + C`printf("%d\n", sum);`), ["num % 10", "num%10"], "一の位は num % 10。");
+  });
+  add(AC1, "アルゴリズムのプログラム", function () {
+    const k = rint(0, 2);
+    if (k === 0) return CODE("キーボードから 2 つの正の整数を入力させ、ユークリッドの互除法で最大公約数を求めて表示するプログラムを書け。",
+      prog("int a, b, r;\n\n" + C`printf("2つの正の整数を入力してください。\n");` + "\n" + C`scanf_s("%d%d", &a, &b);` + "\nwhile (b != 0) {\n    r = a % b;\n    a = b;\n    b = r;\n}\n" + C`printf("最大公約数は%dです。\n", a);`), "a を b で割った余りで置きかえることをくり返す。");
+    if (k === 1) return CODE("キーボードから正の整数 n を入力させ、フィボナッチ数列 1, 1, 2, 3, 5, … の最初の n 項を空白区切りで表示するプログラムを書け。",
+      prog("int n, i;\nint a = 1, b = 1, c;\n\n" + C`scanf_s("%d", &n);` + "\nfor (i = 1; i <= n; i++) {\n    " + C`printf("%d ", a);` + "\n    c = a + b;\n    a = b;\n    b = c;\n}\n" + C`printf("\n");`), "直前の 2 項の和で次の項を作る。");
+    return CODE("キーボードから正の整数を入力させ、それを 2 進数で表示するプログラムを書け（配列に余りをためて逆順に表示する）。",
+      prog("int n, i = 0;\nint bit[32];\n\n" + C`scanf_s("%d", &n);` + "\nwhile (n > 0) {\n    bit[i] = n % 2;\n    n = n / 2;\n    i++;\n}\nfor (i = i - 1; i >= 0; i--) {\n    " + C`printf("%d", bit[i]);` + "\n}\n" + C`printf("\n");`), "2 で割った余りを下の桁から求める。");
+  });
+
+  add(AC2, "バブルソート", function () {
+    const a = []; while (a.length < 5) { const v = rint(1, 30); if (a.indexOf(v) < 0) a.push(v); }
+    const passes = rint(1, 4), b = a.slice();
+    for (let i = 0; i < passes; i++) for (let j = 0; j < 4 - i; j++) if (b[j] > b[j + 1]) { const t = b[j]; b[j] = b[j + 1]; b[j + 1] = t; }
+    return OUT("次のプログラム（バブルソートを途中まで行う）を実行する。", prog("int a[5] = {" + a.join(", ") + "};\nint i, j, tmp;\n\nfor (i = 0; i < " + passes + "; i++) {\n    for (j = 0; j < 4 - i; j++) {\n        if (a[j] > a[j + 1]) {\n            tmp = a[j];\n            a[j] = a[j + 1];\n            a[j + 1] = tmp;\n        }\n    }\n}\nfor (i = 0; i < 5; i++) {\n    " + C`printf("%d ", a[i]);` + "\n}\n" + C`printf("\n");`),
+      b.join(" ") + "\n", "外側のループが 1 回終わるごとに、残りの中で最大の数が後ろに移って確定する。ここでは " + passes + " 回分。");
+  });
+  add(AC2, "配列の逆順・回転", function () {
+    const a = []; for (let k = 0; k < 6; k++) a.push(rint(1, 9));
+    if (Math.random() < 0.5) {
+      const b = a.slice().reverse();
+      return OUT("次のプログラムを実行する。", prog("int a[6] = {" + a.join(", ") + "};\nint i, tmp;\n\nfor (i = 0; i < 3; i++) {\n    tmp = a[i];\n    a[i] = a[5 - i];\n    a[5 - i] = tmp;\n}\nfor (i = 0; i < 6; i++) {\n    " + C`printf("%d ", a[i]);` + "\n}\n" + C`printf("\n");`), b.join(" ") + "\n",
+        "前と後ろを入れかえていくので、配列全体が逆順になる（半分の 3 回だけ入れかえる）。");
+    }
+    const b = a.slice(1).concat([a[0]]);
+    return OUT("次のプログラムを実行する。", prog("int a[6] = {" + a.join(", ") + "};\nint i, tmp;\n\ntmp = a[0];\nfor (i = 0; i < 5; i++) {\n    a[i] = a[i + 1];\n}\na[5] = tmp;\nfor (i = 0; i < 6; i++) {\n    " + C`printf("%d ", a[i]);` + "\n}\n" + C`printf("\n");`), b.join(" ") + "\n",
+      "先頭を tmp に退避して全体を 1 つ左にずらし、最後に先頭の値を入れる（左回転）。");
+  });
+  add(AC2, "最大値の位置と条件つきの合計", function () {
+    const a = []; for (let k = 0; k < 6; k++) a.push(rint(-9, 20));
+    let mi = 0; for (let k = 1; k < 6; k++) if (a[k] > a[mi]) mi = k;
+    let s = 0; for (let k = 0; k < 6; k++) { if (a[k] < 0) continue; if (a[k] > 15) break; s += a[k]; }
+    return OUT("次のプログラムを実行する。", prog("int a[6] = {" + a.join(", ") + "};\nint i, maxi = 0, sum = 0;\n\nfor (i = 1; i < 6; i++) {\n    if (a[i] > a[maxi]) {\n        maxi = i;\n    }\n}\nfor (i = 0; i < 6; i++) {\n    if (a[i] < 0) {\n        continue;\n    }\n    if (a[i] > 15) {\n        break;\n    }\n    sum += a[i];\n}\n" + C`printf("%d %d\n", maxi, sum);`),
+      mi + " " + s + "\n", "maxi は最大値の添字（同じ値なら最初のもの）。continue は負の数を飛ばし、break は 15 より大きい数が出たところで終わる。");
+  });
+  add(AC2, "配列の処理の穴埋め", function () {
+    const k = rint(0, 1);
+    if (k === 0) return FILL("隣り合う 2 つを入れかえたい（バブルソートの一部）。空欄【A】に入るものを答えよ。", prog("int a[5] = {5, 3, 4, 1, 2};\nint j = 0, tmp;\n\nif (a[j] > a[j + 1]) {\n    tmp = a[j];\n    a[j] = a[j + 1];\n    a[j + 1] = 【A】;\n}"), ["tmp"], "退避しておいた tmp を入れる。");
+    return FILL("配列 a（要素数 6）を逆順にしたい。空欄【A】に入る式を答えよ。", prog("int a[6] = {1, 2, 3, 4, 5, 6};\nint i, tmp;\n\nfor (i = 0; i < 3; i++) {\n    tmp = a[i];\n    a[i] = a[【A】];\n    a[【A】] = tmp;\n}"), ["5 - i", "5-i", "6 - 1 - i", "6-1-i", "6 - i - 1", "6-i-1"], "i 番目と対応する後ろからの位置は 5 - i。");
+  });
+  add(AC2, "ソートの考え方", function () {
+    const k = rint(0, 1);
+    if (k === 0) return CHOICE("要素数 n の配列を昇順に並べるバブルソートで、外側のループが 1 回終わったときに必ず成り立つことはどれか。", null,
+      ["最大の値が配列の最後に移っている", "最小の値が配列の先頭に移っている", "配列全体が並び終わっている", "先頭と最後の値が入れかわっている"], "隣どうしを比べて大きいほうを後ろへ送るので、1 周で最大値が最後まで運ばれる。");
+    return CHOICE("要素数 n の配列をバブルソートで並べるとき、比べる回数（if の実行回数）はおよそどれくらいか。", null,
+      ["n(n - 1)/2 回（n の 2 乗に比例）", "n 回", "2n 回", "n の 3 乗に比例"], "(n - 1) + (n - 2) + … + 1 = n(n - 1)/2 回。");
+  });
+  add(AC2, "配列の処理のプログラム", function () {
+    return CODE("#define NUM 5 で個数を決め、整数 5 個をキーボードから配列に入力させて、バブルソートで小さい順に並べて表示するプログラムを書け。",
+      prog("int a[NUM];\nint i, j, tmp;\n\nfor (i = 0; i < NUM; i++) {\n    " + C`scanf_s("%d", &a[i]);` + "\n}\nfor (i = 0; i < NUM - 1; i++) {\n    for (j = 0; j < NUM - 1 - i; j++) {\n        if (a[j] > a[j + 1]) {\n            tmp = a[j];\n            a[j] = a[j + 1];\n            a[j + 1] = tmp;\n        }\n    }\n}\nfor (i = 0; i < NUM; i++) {\n    " + C`printf("%d ", a[i]);` + "\n}\n" + C`printf("\n");`, "#define NUM 5"),
+      "隣どうしを比べて逆なら入れかえる。外側のループを NUM - 1 回まわす。");
+  });
+
+  add(AC3, "回文の判定", function () {
+    const w = pick(["level", "radar", "racecar", "banana", "noon", "kayak", "abcba", "abcd", "refer", "hello", "stats", "civic"]);
+    const pal = w === w.split("").reverse().join("");
+    return OUT("次のプログラムを実行する。", prog("char str[100] = \"" + w + "\";\nint len = 0, i, ok = 1;\n\nwhile (str[len] != '\\0') {\n    len++;\n}\nfor (i = 0; i < len / 2; i++) {\n    if (str[i] != str[len - 1 - i]) {\n        ok = 0;\n    }\n}\nif (ok == 1) {\n    " + C`printf("回文です\n");` + "\n}\nelse {\n    " + C`printf("回文ではありません\n");` + "\n}"),
+      pal ? "回文です\n" : "回文ではありません\n", "前から i 番目と後ろから i 番目（len - 1 - i）を比べる。");
+  });
+  add(AC3, "大文字への変換と文字の数え上げ", function () {
+    const w = pick(["hello", "program", "Clang", "abcXYZ", "visual", "studio", "Toyama"]);
+    if (Math.random() < 0.5) {
+      return OUT("次のプログラムを実行する。", prog("char str[100] = \"" + w + "\";\nint i;\n\nfor (i = 0; str[i] != '\\0'; i++) {\n    if (str[i] >= 'a' && str[i] <= 'z') {\n        str[i] = str[i] - 'a' + 'A';\n    }\n}\n" + C`printf("%s\n", str);`), w.toUpperCase() + "\n",
+        "小文字なら 'a' との差を 'A' に足すと大文字になる（文字は整数として計算できる）。");
+    }
+    const v = w.split("").filter(function (c) { return "aeiouAEIOU".indexOf(c) >= 0; }).length;
+    return OUT("次のプログラムを実行する。", prog("char str[100] = \"" + w + "\";\nint i, count = 0;\n\nfor (i = 0; str[i] != '\\0'; i++) {\n    if (str[i] == 'a' || str[i] == 'e' || str[i] == 'i' || str[i] == 'o' || str[i] == 'u') {\n        count++;\n    }\n}\n" + C`printf("%d\n", count);`),
+      w.split("").filter(function (c) { return "aeiou".indexOf(c) >= 0; }).length + "\n", "小文字の母音 a, e, i, o, u の数を数える（大文字は数えない）。" + (v ? "" : ""));
+  });
+  add(AC3, "文字の計算", function () {
+    const k = rint(0, 2);
+    if (k === 0) return CHOICE("char 型の変数 c に 'C' が入っているとき、printf(\"%c\", c + 2); で表示されるものはどれか。", null, ["E", "C2", "A", "67"], "文字は文字コード（整数）なので、'C' + 2 は 'E'。");
+    if (k === 1) return CHOICE("str[i] - 'a' + 'A' の意味として正しいものはどれか（str[i] は小文字とする）。", null, ["小文字を対応する大文字に変える", "大文字を小文字に変える", "文字を数字に変える", "文字の位置を 1 つずらす"], "'a' からの距離を 'A' に足すと、同じ位置の大文字になる。");
+    return CHOICE("文字 '7' を整数 7 に変える式として正しいものはどれか（ch = '7' とする）。", null, ["ch - '0'", "ch + '0'", "(int)ch", "ch / 10"], "'0'〜'9' の文字コードは連続しているので、'0' を引けば数値になる。");
+  });
+  add(AC3, "文字列の処理のプログラム", function () {
+    return CODE("キーボードから文字列（英小文字）を入力させ、回文（前から読んでも後ろから読んでも同じ）なら「回文です」、そうでなければ「回文ではありません」と表示するプログラムを書け（strlen は使わない）。",
+      prog("char str[100];\nint len = 0, i, ok = 1;\n\n" + C`scanf_s("%s", str, 100);` + "\nwhile (str[len] != '\\0') {\n    len++;\n}\nfor (i = 0; i < len / 2; i++) {\n    if (str[i] != str[len - 1 - i]) {\n        ok = 0;\n    }\n}\nif (ok == 1) {\n    " + C`printf("回文です\n");` + "\n}\nelse {\n    " + C`printf("回文ではありません\n");` + "\n}"),
+      "長さを数えてから、前半と後半の対応する文字を比べる。");
+  });
+
   registerExam({
     format: "answer",
     title: "C言語",

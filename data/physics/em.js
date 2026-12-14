@@ -289,6 +289,123 @@
     } }
   ];
 
+  // =====================================================================
+  // 応用問題（_verify は検算用：座標や数値積分など別の方法で答えを確かめる。画面には出ない）
+  //   数値の答え → _verify(数値)、文字式の答え → _verify(式を計算する関数 env => 値)
+  // =====================================================================
+  const AP1 = "応用：コンデンサー", AP2 = "応用：電場と電位", AP3 = "応用：電荷の系";
+  const E0 = 8.85e-12, KC = 1 / (4 * Math.PI * E0);
+  function simpson(f, a, b) { const n = 2000, h = (b - a) / n; let s = f(a) + f(b); for (let k = 1; k < n; k++) s += (k % 2 ? 4 : 2) * f(a + k * h); return s * h / 3; }
+  function rel(a, b, t) { return Math.abs(a - b) <= (t || 1e-6) * Math.max(Math.abs(a), Math.abs(b), 1e-300); }
+  // 文字に値を入れて比べる（ε0 は本当の値、その他は適当な値）
+  const ENV = { q: 1.3e-6, Q: 2.1e-6, a: 0.07, b: 0.19, d: 0.05, S: 0.013, k: 3.7e-5, r: 0.04, R: 0.09, p: 4.4e-9, E: 2.3e4, V: 37, "ε": E0 };
+  function env(o) { const e = {}; Object.keys(ENV).forEach(function (k) { e[k] = { re: ENV[k], im: 0 }; }); Object.keys(o || {}).forEach(function (k) { e[k] = { re: o[k], im: 0 }; }); return e; }
+  function A(cat, type, gen) { questions.push({ category: cat, type: type, generate: gen }); }
+
+  A(AP1, "誘電体を入れたコンデンサー", function (r) {
+    const er = r.int(2, 6), side = r.int(0, 1) === 1;
+    const f = side ? frac(1 + er, 2) : frac(2 * er, 1 + er);
+    return Object.assign(q("極板間隔 $d$、面積 $S$ の平行板コンデンサー（真空、容量 $C_0$）がある。" + (side ? "極板間の左半分（面積 $S/2$、厚さ $d$）" : "極板間の下半分（面積 $S$、厚さ $d/2$）") +
+      "に比誘電率 $" + er + "$ の誘電体をすき間なく入れた。容量は $C_0$ の何倍になるか。",
+      f, side ? "左右に分かれたコンデンサーの並列：$\\dfrac{\\varepsilon_0 (S/2)}{d} + \\dfrac{" + er + "\\varepsilon_0 (S/2)}{d} = \\dfrac{1 + " + er + "}{2}C_0$。"
+        : "上下に分かれたコンデンサーの直列：真空部分 $2C_0$、誘電体部分 $" + 2 * er + "C_0$ を直列につないで $\\dfrac{2 \\cdot " + er + "}{1 + " + er + "}C_0$。"),
+      { _verify: function (x) { const S = 1, d = 1, C0 = E0 * S / d; const C = side ? E0 * (S / 2) / d + er * E0 * (S / 2) / d : 1 / (1 / (E0 * S / (d / 2)) + 1 / (er * E0 * S / (d / 2))); return rel(x, C / C0); } });
+  });
+  A(AP1, "コンデンサーの電荷の再配分", function (r) {
+    const c1 = r.int(1, 6), c2 = r.int(1, 6), V = r.pick([6, 10, 12, 20, 30]), kind = r.int(0, 1);
+    if (kind === 0) {
+      const f = frac(c1 * V, c1 + c2);
+      return Object.assign(q("容量 $" + c1 + "\\ \\mathrm{\\mu F}$ のコンデンサーを $" + V + "\\ \\mathrm{V}$ で充電し、電源を外してから、充電していない容量 $" + c2 + "\\ \\mathrm{\\mu F}$ のコンデンサーと並列につないだ。十分時間がたった後の電圧 [V] を求めよ。",
+        f, "電荷 $Q = " + c1 + "\\times " + V + "\\ \\mathrm{\\mu C}$ は保存され、2 つに分かれて電圧が等しくなる：$V' = \\dfrac{Q}{C_1 + C_2}$。"),
+        { _verify: function (x) { const Q = c1 * 1e-6 * V; const Vf = Q / ((c1 + c2) * 1e-6); return rel(x, Vf) && rel(c1 * 1e-6 * x + c2 * 1e-6 * x, Q); } });
+    }
+    const f = frac(c2, c1 + c2);
+    return Object.assign(q("容量 $" + c1 + "\\ \\mathrm{\\mu F}$ のコンデンサーを充電し、電源を外してから、充電していない容量 $" + c2 + "\\ \\mathrm{\\mu F}$ のコンデンサーと並列につないだ。はじめの静電エネルギーのうち、失われた（ジュール熱などになった）割合を求めよ。",
+      f, "はじめ $\\dfrac{Q^2}{2C_1}$、あと $\\dfrac{Q^2}{2(C_1 + C_2)}$。失われた割合は $1 - \\dfrac{C_1}{C_1 + C_2} = \\dfrac{C_2}{C_1 + C_2}$。"),
+      { _verify: function (x) { const Q = 1e-6; const U0 = Q * Q / (2 * c1 * 1e-6), U1 = Q * Q / (2 * (c1 + c2) * 1e-6); return rel(x, (U0 - U1) / U0); } });
+  });
+  A(AP1, "同心球コンデンサー", function (r) {
+    const kind = r.int(0, 1);
+    if (kind === 0) return Object.assign(q("半径 $a$ の導体球と、それを囲む半径 $b$（$b > a$）の薄い導体球殻からなる同心球コンデンサー（間は真空）の静電容量を求めよ。" + SYM,
+      { tex: "\\frac{4\\pi\\varepsilon_0 ab}{b - a}", str: "4*pi*ε0*a*b/(b-a)" }, "内球に $+Q$、外球殻に $-Q$ を与えると、間の電場は $\\dfrac{Q}{4\\pi\\varepsilon_0 r^2}$。電位差 $V = \\dfrac{Q}{4\\pi\\varepsilon_0}\\left(\\dfrac1a - \\dfrac1b\\right)$、$C = Q/V$。"),
+      { _verify: function (g) { const Q = 1e-9, V = simpson(function (s) { return KC * Q / (s * s); }, ENV.a, ENV.b); return rel(g(env()), Q / V, 1e-5); } });
+    return Object.assign(q("半径 $a$ の導体球に電荷 $Q$ を与え、それを半径 $b$（$b > a$）の薄い導体球殻（電荷 0、接地していない）で囲んだ。中心から距離 $r$（$a < r < b$）の点の電位を求めよ（無限遠を 0 とする）。" + SYM,
+      { tex: "\\frac{Q}{4\\pi\\varepsilon_0 r}", str: "Q/(4*pi*ε0*r)" },
+      "球殻の内面に $-Q$、外面に $+Q$ が誘導される。$r > b$ では $\\dfrac{Q}{4\\pi\\varepsilon_0 r}$、球殻の電位は $\\dfrac{Q}{4\\pi\\varepsilon_0 b}$。$a < r < b$ では電場 $\\dfrac{Q}{4\\pi\\varepsilon_0 r^2}$ を積分して足すと $\\dfrac{Q}{4\\pi\\varepsilon_0 r}$ になる。"),
+      { _verify: function (g) { const Q = ENV.Q, rr = 0.1, b = 0.3; const Vb = KC * Q / b, V = Vb + simpson(function (s) { return KC * Q / (s * s); }, rr, b); return rel(g(env({ r: rr, b: b })), V, 1e-5); } });
+  });
+  A(AP2, "電荷密度が一様でない球", function (r) {
+    const n = r.int(1, 2); // ρ = k r^n（r < R）
+    const powr = n === 1 ? "r" : "r^2";
+    const tex = "\\frac{k r^{" + (n + 1) + "}}{" + (n + 3) + "\\varepsilon_0}", str = "k*r^" + (n + 1) + "/(" + (n + 3) + "*ε0)";
+    return Object.assign(q("半径 $R$ の球の内部に、中心からの距離を $r$ として $\\rho(r) = k" + powr + "$（$k > 0$ は定数）の密度で電荷が分布している。球の内部（$r < R$）での電場の大きさを $r$ で表せ。" + SYM,
+      { tex: tex, str: str }, "半径 $r$ の球の内側の電荷 $Q(r) = \\int_0^r k s^{" + n + "} \\cdot 4\\pi s^2 ds = \\dfrac{4\\pi k r^{" + (n + 3) + "}}{" + (n + 3) + "}$。ガウスの法則 $E \\cdot 4\\pi r^2 = Q(r)/\\varepsilon_0$。"),
+      { _verify: function (g) { const rr = 0.04, Q = simpson(function (s) { return ENV.k * Math.pow(s, n) * 4 * Math.PI * s * s; }, 0, rr); return rel(g(env({ r: rr })), Q / (4 * Math.PI * E0 * rr * rr), 1e-5); } });
+  });
+  A(AP2, "一様でない電場から電位差", function (r) {
+    const n = r.int(1, 3); // E = a x^n（x 方向）
+    const tex = "\\frac{a d^{" + (n + 1) + "}}{" + (n + 1) + "}", str = "a*d^" + (n + 1) + "/" + (n + 1);
+    return Object.assign(q("$x$ 軸の向きに大きさ $E(x) = a x^{" + n + "}$（$a > 0$）の電場がある。電位差 $V(0) - V(d)$ を求めよ（$d > 0$）。", { tex: tex, str: str },
+      "$V(0) - V(d) = \\int_0^d E\\,dx = \\int_0^d a x^{" + n + "} dx$。電場の向きに進むと電位は下がる。"),
+      { _verify: function (g) { return rel(g(env()), simpson(function (x) { return ENV.a * Math.pow(x, n); }, 0, ENV.d), 1e-6); } });
+  });
+  A(AP2, "帯電した 2 枚の導体板", function (r) {
+    const m = r.int(1, 5), n = r.int(-4, 4);
+    const c = m - n;
+    const f = frac(c, 2);
+    const t = function (v) { return v === 1 ? "" : v === -1 ? "-" : String(v); };
+    return Object.assign(q("面積 $S$ の 2 枚の平行な導体板 A, B（間隔は小さい）に、それぞれ電荷 $" + t(m) + "Q$、$" + (n === 0 ? "0" : t(n) + "Q") + "$ を与えた。極板間の電場の大きさを求めよ（$Q > 0$）。" + SYM,
+      c === 0 ? { tex: "0", str: "0" } : c % 2 === 0 ? { tex: (Math.abs(c) === 2 ? "" : Math.abs(c) / 2) + "\\frac{Q}{\\varepsilon_0 S}", str: Math.abs(c) / 2 + "*Q/(ε0*S)" }
+        : { tex: "\\frac{" + (Math.abs(c) === 1 ? "" : Math.abs(c)) + "Q}{2\\varepsilon_0 S}", str: Math.abs(c) + "*Q/(2*ε0*S)" },
+      "各板の外側の面には $\\dfrac{Q_A + Q_B}{2}$、内側の面には $\\pm\\dfrac{Q_A - Q_B}{2}$ の電荷が分かれる。極板間の電場は $\\dfrac{|Q_A - Q_B|}{2\\varepsilon_0 S}$。"),
+      { _verify: function (g) { // 4 つの面電荷（無限平面）の重ね合わせで極板間の電場を計算
+        const QA = m * ENV.Q, QB = n * ENV.Q, out = (QA + QB) / 2, inA = (QA - QB) / 2, inB = -inA;
+        const sig = [out, inA, inB, out].map(function (x) { return x / ENV.S; }); // 左から A外, A内, B内, B外
+        const Ebetween = (sig[0] + sig[1]) / (2 * E0) - (sig[2] + sig[3]) / (2 * E0);
+        const val = typeof g === "function" ? g(env()) : g; // 電荷が等しいと答えは 0（定数）
+        return c === 0 ? Math.abs(val) < 1e-12 && Math.abs(Ebetween) < 1e-6 : rel(val, Math.abs(Ebetween), 1e-9); } });
+  });
+  A(AP2, "電場中で加速される電子", function (r) {
+    const V = r.pick([100, 200, 500, 1000, 2000]);
+    const v = Math.sqrt(2 * 1.6e-19 * V / 9.1e-31);
+    return Object.assign(q("静止していた電子を電位差 $" + V + "\\ \\mathrm{V}$ で加速した。加速後の速さ $v$ [m/s] を有効数字 2 桁で求めよ。電気素量 $e = 1.6\\times10^{-19}\\ \\mathrm{C}$、電子の質量 $m = 9.1\\times10^{-31}\\ \\mathrm{kg}$ とする。",
+      sci(v), "電場がする仕事 $eV$ が運動エネルギーになる：$\\dfrac12 mv^2 = eV$。", NUM),
+      { _verify: function (x) { // 一様電場（極板間隔 1 cm）中の運動を少しずつ計算して確かめる
+        const d = 0.01, Ef = V / d, a = 1.6e-19 * Ef / 9.1e-31; let xx = 0, vv = 0; const dt = Math.sqrt(2 * d / a) / 20000; while (xx < d) { vv += a * dt; xx += vv * dt; } return Math.abs(x - vv) / vv < 0.06; } });
+  });
+
+  A(AP3, "点電荷の系の静電エネルギー", function (r) {
+    const cs = [r.nonzero(-3, 3), r.nonzero(-3, 3), r.nonzero(-3, 3)];
+    const s = cs[0] * cs[1] + cs[1] * cs[2] + cs[0] * cs[2];
+    const t = function (c) { return c === 1 ? "" : c === -1 ? "-" : String(c); };
+    const ans = s === 0 ? { tex: "0", str: "0" } : { tex: (s < 0 ? "-" : "") + "\\frac{" + (Math.abs(s) === 1 ? "" : Math.abs(s)) + "q^2}{4\\pi\\varepsilon_0 a}", str: s + "*q^2/(4*pi*ε0*a)" };
+    return Object.assign(q("1 辺 $a$ の正三角形の頂点に、点電荷 $" + cs.map(function (c) { return t(c) + "q"; }).join(",\\ ") + "$ を置いた。この電荷の系の静電エネルギー（無限遠からこの配置に集めるのに必要な仕事）を求めよ。" + SYM,
+      ans, "2 個ずつの組すべてについて $\\dfrac{q_i q_j}{4\\pi\\varepsilon_0 r_{ij}}$ を足す。組は 3 つで、どれも距離 $a$。"),
+      { _verify: function (g) { // 1 個ずつ運んでくる仕事を座標から計算
+        const P = [[0, 0], [ENV.a, 0], [ENV.a / 2, ENV.a * Math.sqrt(3) / 2]]; let W = 0;
+        for (let i = 1; i < 3; i++) for (let j = 0; j < i; j++) W += KC * cs[i] * ENV.q * cs[j] * ENV.q / Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]);
+        return s === 0 ? Math.abs(W) < 1e-12 : rel(g(env()), W, 1e-9); } });
+  });
+  A(AP3, "3 つの電荷のつり合い", function (r) {
+    const n = r.int(2, 4);
+    const f = frac(-n * n, (1 + n) * (1 + n));
+    return Object.assign(q("$x$ 軸上の原点に $+q$、$x = d$ に $+" + n * n + "q$ の点電荷を置いた。ここに第 3 の点電荷 $Q$ を置いて、3 つの電荷すべてにはたらく力をつり合わせたい。$Q$ を $q$ で表せ。",
+      { tex: f.tex + "q", str: f.str + "*q" }, "まず $Q$ にはたらく力が 0 になる位置は $x = \\dfrac{d}{1 + " + n + "}$（符号によらない）。次に原点の電荷にはたらく力：$\\dfrac{Q}{x^2} + \\dfrac{" + n * n + "q}{d^2} = 0$ から $Q$ を求める。"),
+      { _verify: function (g) { // 求めた Q を置いたとき 3 つの電荷の合力が 0 か
+        const qq = 1, d = 1, Q = g(env({ q: qq })) , x = d / (1 + n);
+        const ch = [[0, qq], [d, n * n * qq], [x, Q]];
+        return ch.every(function (c, i) { let Fx = 0; ch.forEach(function (o, j) { if (i !== j) { const dx = c[0] - o[0]; Fx += c[1] * o[1] * Math.sign(dx) / (dx * dx); } }); return Math.abs(Fx) < 1e-9; }); } });
+  });
+  A(AP3, "一様電場中の電気双極子", function (r) {
+    const th = r.pick([60, 90, 120, 180]);
+    const c = { 60: [1, 2], 90: [1, 1], 120: [3, 2], 180: [2, 1] }[th];
+    const f = frac(c[0], c[1]);
+    return Object.assign(q("双極子モーメント $p$ の電気双極子が、大きさ $E$ の一様な電場の向きにそろって静止している。双極子を電場に対して $" + th + "^\\circ$ まで回すのに必要な仕事を $p, E$ で表せ。",
+      { tex: (f.v === 1 ? "" : f.tex) + "pE", str: f.str + "*p*E" }, "一様電場中の双極子の位置エネルギーは $U = -pE\\cos\\theta$。仕事は $U(" + th + "^\\circ) - U(0^\\circ) = pE(1 - \\cos " + th + "^\\circ)$。"),
+      { _verify: function (g) { // トルク pE sinθ を 0〜θ で数値積分
+        const W = simpson(function (t) { return ENV.p * ENV.E * Math.sin(t); }, 0, th * Math.PI / 180); return rel(g(env()), W, 1e-6); } });
+  });
+
   registerExam({
     format: "answer",
     title: "電磁気学（静電場）",

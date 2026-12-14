@@ -287,6 +287,123 @@
     } }
   ];
 
+  // =====================================================================
+  // 応用問題
+  // _verify は検算用（数値微分・数値積分で正解を確かめる。画面には出ない）
+  // =====================================================================
+  function nd(f, x) { const h = 1e-5; return (f(x + h) - f(x - h)) / (2 * h); }
+  function simpson(f, a, b, n) { n = n || 2000; const h = (b - a) / n; let s = f(a) + f(b); for (let k = 1; k < n; k++) s += (k % 2 ? 4 : 2) * f(a + k * h); return s * h / 3; }
+  function near(a, b, tol) { return Math.abs(a - b) <= (tol || 1e-4) * Math.max(1, Math.abs(b)); }
+  function chkDeriv(f) { return function (g) { return [0.7, 1.3, 1.9].every(function (x) { return near(g(x), nd(f, x)); }); }; }
+  function chkAnti(f) { return function (G) { return [0.7, 1.3, 1.9].every(function (x) { return near(nd(G, x), f(x)); }); }; }
+  function chkVal(v) { return function (x) { return near(x, v, 1e-6); }; }
+  function A(cat, type, gen) { questions.push({ category: cat, type: type, generate: gen }); }
+  const AD = "応用：微分", AI = "応用：積分", AL = "応用：極限・面積・体積";
+
+  A(AD, "指数関数と三角関数の積の微分", function (r) {
+    const a = r.nonzero(-3, 3), b = r.int(1, 4), u = kx(b), E = "e^{" + (a === 1 ? "" : a === -1 ? "-" : a) + "x}", Es = "e^(" + a + "x)";
+    const sc = r.int(0, 1);
+    const f = sc ? function (x) { return Math.exp(a * x) * Math.sin(b * x); } : function (x) { return Math.exp(a * x) * Math.cos(b * x); };
+    const inner = sc ? sum([{ c: a, tex: "\\sin " + u.tex, str: "sin(" + u.str + ")" }, { c: b, tex: "\\cos " + u.tex, str: "cos(" + u.str + ")" }])
+      : sum([{ c: a, tex: "\\cos " + u.tex, str: "cos(" + u.str + ")" }, { c: -b, tex: "\\sin " + u.tex, str: "sin(" + u.str + ")" }]);
+    return Object.assign(q(D, "f(x) = " + E + (sc ? "\\sin " : "\\cos ") + u.tex, { tex: E + "(" + inner.tex + ")", str: Es + "*(" + inner.str + ")" },
+      "積の微分と合成関数の微分を組み合わせる。$(e^{ax})' = ae^{ax}$、$(" + (sc ? "\\sin" : "\\cos") + " bx)' = " + (sc ? "b\\cos bx" : "-b\\sin bx") + "$。"), { _verify: chkDeriv(f) });
+  });
+  A(AD, "対数微分法", function (r) {
+    const k = r.int(1, 3), K = k === 1 ? "" : String(k);
+    const f = function (x) { return Math.pow(x, k * x); };
+    return Object.assign(q(D + "（$x > 0$）" + LOGNOTE, "f(x) = x^{" + K + "x}", { tex: (k === 1 ? "" : k) + "x^{" + K + "x}(\\log x + 1)", str: k + "*x^(" + k + "x)*(log(x)+1)" },
+      "両辺の対数をとると $\\log f = " + K + "x\\log x$。微分して $\\frac{f'}{f} = " + K + "(\\log x + 1)$。"), { _verify: chkDeriv(f) });
+  });
+  A(AD, "逆三角関数の微分", function (r) {
+    if (r.int(0, 1)) {
+      const a = r.int(2, 5), f = function (x) { return Math.atan(a * x); };
+      return Object.assign(q(D, "f(x) = \\tan^{-1} " + a + "x", { tex: "\\frac{" + a + "}{1 + " + (a * a) + "x^2}", str: a + "/(1+" + a * a + "x^2)" },
+        "$(\\tan^{-1} t)' = \\frac{1}{1 + t^2}$ と合成関数の微分。"), { _verify: chkDeriv(f) });
+    }
+    const a = r.int(3, 6), f = function (x) { return Math.asin(x / a); };
+    return Object.assign(q(D + "（$|x| < " + a + "$）", "f(x) = \\sin^{-1}\\frac{x}{" + a + "}", { tex: "\\frac{1}{\\sqrt{" + a * a + " - x^2}}", str: "1/sqrt(" + a * a + "-x^2)" },
+      "$(\\sin^{-1} t)' = \\frac{1}{\\sqrt{1 - t^2}}$。$t = x/" + a + "$ とすると $\\frac{1}{" + a + "}\\cdot\\frac{1}{\\sqrt{1 - x^2/" + a * a + "}} = \\frac{1}{\\sqrt{" + a * a + " - x^2}}$。"), { _verify: chkDeriv(f) });
+  });
+  A(AD, "高次導関数", function (r) {
+    const a = r.nonzero(-2, 3), n = r.int(3, 5), E = "e^{" + (a === 1 ? "" : a === -1 ? "-" : a) + "x}";
+    const c = Math.pow(a, n - 1);
+    const g = function (x) { return c * (a * x + n) * Math.exp(a * x); };
+    return Object.assign(q("次の関数の第 " + n + " 次導関数 $f^{(" + n + ")}(x)$ を求めよ。", "f(x) = x" + E,
+      { tex: sum([{ c: c * a, tex: "x", str: "x" }, { c: c * n }]).tex.replace(/^(.*)$/, "($1)") + E, str: "(" + sum([{ c: c * a, tex: "x", str: "x" }, { c: c * n }]).str + ")*e^(" + a + "x)" },
+      "1 回ごとに $f^{(k)}(x) = a^{k-1}(ax + k)e^{ax}$ となる（ライプニッツの公式でも求まる）。"), { _verify: function (G) { return [0.4, 0.9].every(function (x) { return near(G(x), g(x)); }); } });
+  });
+  A(AI, "部分分数分解による積分", function (r) {
+    let a, b; do { a = r.int(1, 6); b = r.int(1, 6); } while (a === b);
+    const c = r.nonzero(-4, 4) * (b - a);
+    const f = function (x) { return c / ((x + a) * (x + b)); };
+    const k = F(c, b - a); // c/((x+a)(x+b)) = k(1/(x+a) - 1/(x+b))
+    return Object.assign(q(I + LOGNOTE, "\\int \\frac{" + c + "}{(x + " + a + ")(x + " + b + ")}\\,dx",
+      sum([{ c: k, tex: "\\log|x + " + a + "|", str: "log(abs(x+" + a + "))" }, { c: fmul(k, F(-1)), tex: "\\log|x + " + b + "|", str: "log(abs(x+" + b + "))" }]),
+      "$\\frac{" + c + "}{(x+" + a + ")(x+" + b + ")} = " + fTex(k) + "\\left(\\frac{1}{x+" + a + "} - \\frac{1}{x+" + b + "}\\right)$ と部分分数に分けてから積分する。", UPC), { _verify: chkAnti(f) });
+  });
+  A(AI, "1/(x²+a²) 型の積分", function (r) {
+    const a = r.int(1, 5), c = r.int(1, 4) * a;
+    const f = function (x) { return c / (x * x + a * a); };
+    return Object.assign(q(I, "\\int \\frac{" + c + "}{x^2 + " + a * a + "}\\,dx", sum([{ c: F(c, a), tex: "\\tan^{-1}" + (a === 1 ? "x" : "\\frac{x}{" + a + "}"), str: "arctan(x/" + a + ")" }]),
+      "$\\int \\frac{dx}{x^2 + a^2} = \\frac{1}{a}\\tan^{-1}\\frac{x}{a} + C$（$x = a\\tan\\theta$ と置換する）。", UPC), { _verify: chkAnti(f) });
+  });
+  A(AI, "部分積分を 2 回使う積分", function (r) {
+    if (r.int(0, 1)) {
+      const a = r.nonzero(-2, 3), E = "e^{" + (a === 1 ? "" : a === -1 ? "-" : a) + "x}";
+      const f = function (x) { return x * x * Math.exp(a * x); };
+      const inner = sum([{ c: F(1, a), tex: "x^2", str: "x^2" }, { c: F(-2, a * a), tex: "x", str: "x" }, { c: F(2, a * a * a) }]);
+      return Object.assign(q(I, "\\int x^2 " + E + "\\,dx", { tex: "\\left(" + inner.tex + "\\right)" + E, str: "(" + inner.str + ")*e^(" + a + "x)" },
+        "部分積分を 2 回：$\\int x^2e^{ax}dx = \\frac{x^2}{a}e^{ax} - \\frac{2}{a}\\int xe^{ax}dx$。", UPC), { _verify: chkAnti(f) });
+    }
+    const a = r.nonzero(-2, 3), b = r.int(1, 3), E = "e^{" + (a === 1 ? "" : a === -1 ? "-" : a) + "x}", u = kx(b), n = a * a + b * b;
+    const f = function (x) { return Math.exp(a * x) * Math.sin(b * x); };
+    const inner = sum([{ c: F(a, n), tex: "\\sin " + u.tex, str: "sin(" + u.str + ")" }, { c: F(-b, n), tex: "\\cos " + u.tex, str: "cos(" + u.str + ")" }]);
+    return Object.assign(q(I, "\\int " + E + "\\sin " + u.tex + "\\,dx", { tex: E + "\\left(" + inner.tex + "\\right)", str: "e^(" + a + "x)*(" + inner.str + ")" },
+      "部分積分を 2 回すると元の積分 $I$ がもう一度現れるので、$I$ についての方程式として解く。", UPC), { _verify: chkAnti(f) });
+  });
+  A(AL, "放物線と直線で囲まれた面積", function (r) {
+    let al, be; do { al = r.int(-3, 2); be = r.int(-2, 4); } while (be <= al);
+    const s = al + be, t = -al * be; // y = x^2 と y = sx + t の交点が α, β
+    const v = F(Math.pow(be - al, 3), 6);
+    const line = sum([{ c: s, tex: "x", str: "x" }, { c: t }]).tex;
+    return Object.assign({ text: "放物線 $y = x^2$ と直線 $y = " + line + "$ で囲まれた部分の面積を求めよ。", answer: fStr(v), answerDisplay: "$" + fTex(v) + "$",
+      explanation: "交点は $x = " + al + ",\\ " + be + "$。面積 $= \\int_{" + al + "}^{" + be + "} \\{(" + line + ") - x^2\\}dx = \\frac{(\\beta - \\alpha)^3}{6}$。" },
+      { _verify: function (x) { return near(x, simpson(function (z) { return s * z + t - z * z; }, al, be), 1e-6); } });
+  });
+  A(AL, "ロピタルの定理と極限", function (r) {
+    const k = r.int(0, 3), a = r.int(1, 5), b = r.int(1, 4);
+    if (k === 0) { const v = F(a, b); return Object.assign({ text: "次の極限を求めよ。$$\\lim_{x \\to 0} \\frac{e^{" + a + "x} - 1}{\\sin " + kx(b).tex + "}$$", answer: fStr(v), answerDisplay: "$" + fTex(v) + "$",
+      explanation: "$\\frac{0}{0}$ 型なのでロピタルの定理：分子・分母を微分して $\\frac{" + a + "e^{" + a + "x}}{" + b + "\\cos " + b + "x} \\to \\frac{" + a + "}{" + b + "}$。" }, { _verify: chkVal(a / b), _lim: function (x) { return (Math.exp(a * x) - 1) / Math.sin(b * x); } }); }
+    if (k === 1) { const v = F(a * a, 2); return Object.assign({ text: "次の極限を求めよ。$$\\lim_{x \\to 0} \\frac{1 - \\cos " + kx(a).tex + "}{x^2}$$", answer: fStr(v), answerDisplay: "$" + fTex(v) + "$",
+      explanation: "ロピタルの定理を 2 回使うか、$1 - \\cos\\theta \\approx \\frac{\\theta^2}{2}$ を使う。" }, { _verify: chkVal(a * a / 2), _lim: function (x) { return (1 - Math.cos(a * x)) / (x * x); } }); }
+    if (k === 2) return Object.assign({ text: "次の極限を求めよ" + LOGNOTE + "。$$\\lim_{x \\to 0} \\frac{\\log(1 + " + kx(a).tex + ")}{x}$$", answer: String(a), answerDisplay: "$" + a + "$",
+      explanation: "ロピタルの定理：$\\frac{" + a + "/(1 + " + a + "x)}{1} \\to " + a + "$。" }, { _verify: chkVal(a), _lim: function (x) { return Math.log(1 + a * x) / x; } });
+    return Object.assign({ text: "次の極限を求めよ。$$\\lim_{x \\to \\infty} \\left(1 + \\frac{" + a + "}{x}\\right)^{x}$$", answer: "e^" + a, answerDisplay: "$e^{" + a + "}$",
+      explanation: "対数をとると $x\\log(1 + " + a + "/x) \\to " + a + "$（ロピタルの定理）なので、極限は $e^{" + a + "}$。" }, { _verify: chkVal(Math.exp(a)), _limInf: function (x) { return Math.pow(1 + a / x, x); } });
+  });
+  A(AL, "広義積分", function (r) {
+    const k = r.int(0, 2), a = r.int(1, 5);
+    if (k === 0) { const v = F(1, a); return Object.assign({ text: "次の広義積分を求めよ。$$\\int_0^{\\infty} e^{-" + (a === 1 ? "" : a) + "x}\\,dx$$", answer: fStr(v), answerDisplay: "$" + fTex(v) + "$",
+      explanation: "$\\lim_{R \\to \\infty}\\left[-\\frac{1}{" + a + "}e^{-" + a + "x}\\right]_0^R = \\frac{1}{" + a + "}$。" }, { _verify: function (x) { return near(x, simpson(function (z) { return Math.exp(-a * z); }, 0, 60 / a, 6000), 1e-6); } }); }
+    if (k === 1) { const p = a + 1, v = F(1, p - 1); return Object.assign({ text: "次の広義積分を求めよ。$$\\int_1^{\\infty} \\frac{dx}{x^{" + p + "}}$$", answer: fStr(v), answerDisplay: "$" + fTex(v) + "$",
+      explanation: "$\\left[\\frac{x^{1-p}}{1-p}\\right]_1^{\\infty} = \\frac{1}{p - 1}$（$p > 1$ のとき収束）。" }, { _verify: chkVal(1 / (p - 1)) }); }
+    const v = F(1, a * a);
+    return Object.assign({ text: "次の広義積分を求めよ。$$\\int_0^{\\infty} x e^{-" + (a === 1 ? "" : a) + "x}\\,dx$$", answer: fStr(v), answerDisplay: "$" + fTex(v) + "$",
+      explanation: "部分積分で $\\left[-\\frac{x}{" + a + "}e^{-" + a + "x}\\right]_0^{\\infty} + \\frac{1}{" + a + "}\\int_0^{\\infty} e^{-" + a + "x}dx = \\frac{1}{" + a * a + "}$。" },
+      { _verify: function (x) { return near(x, simpson(function (z) { return z * Math.exp(-a * z); }, 0, 80 / a, 8000), 1e-6); } });
+  });
+  A(AL, "回転体の体積", function (r) {
+    const a = r.int(1, 3), k = r.int(0, 1);
+    if (k === 0) { const v = F(Math.pow(a, 5), 5); return Object.assign({ text: "曲線 $y = x^2$（$0 \\le x \\le " + a + "$）と $x$ 軸、直線 $x = " + a + "$ で囲まれた部分を $x$ 軸のまわりに 1 回転させてできる立体の体積を求めよ（$\\pi$ は pi と書ける）。",
+      answer: "pi*" + fStr(v), answerDisplay: "$" + fTex(v) + "\\pi$", explanation: "$V = \\pi\\int_0^{" + a + "} (x^2)^2 dx = \\pi\\left[\\frac{x^5}{5}\\right]_0^{" + a + "}$。" },
+      { _verify: function (x) { return near(x, Math.PI * simpson(function (z) { return Math.pow(z, 4); }, 0, a), 1e-6); } }); }
+    const b = a + 1, v = F(b * b, 2);
+    return Object.assign({ text: "曲線 $y = \\sqrt{x}$（$0 \\le x \\le " + b + "$）と $x$ 軸、直線 $x = " + b + "$ で囲まれた部分を $x$ 軸のまわりに 1 回転させてできる立体の体積を求めよ（$\\pi$ は pi と書ける）。",
+      answer: "pi*" + fStr(v), answerDisplay: "$" + fTex(v) + "\\pi$", explanation: "$V = \\pi\\int_0^{" + b + "} x\\,dx = \\frac{" + b * b + "}{2}\\pi$。" },
+      { _verify: function (x) { return near(x, Math.PI * simpson(function (z) { return z; }, 0, b), 1e-6); } });
+  });
+
   registerExam({
     format: "answer",
     title: "微分・積分",
