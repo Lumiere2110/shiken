@@ -898,7 +898,8 @@
     Delta: "Δ", delta: "δ", varepsilon: "ε", epsilon: "ε", pi: "π", infty: "∞", times: "×", cdot: "·", div: "÷", pm: "±", le: "≤", leq: "≤", ge: "≥", geq: "≥",
     ne: "≠", neq: "≠", approx: "≈", iff: "⇔", Rightarrow: "⇒", Leftrightarrow: "⇔", to: "→", rightarrow: "→", land: "∧", lor: "∨", lnot: "¬", neg: "¬",
     cap: "∩", cup: "∪", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", emptyset: "∅", circ: "∘", int: "∫", sum: "Σ", prod: "Π", partial: "∂", nabla: "∇",
-    mid: "|", forall: "∀", exists: "∃", dots: "…", cdots: "…", ldots: "…", hline: "", qquad: " ", quad: " ", mathbin: "", mathrel: "", displaystyle: "", left: "", right: "", bmod: " mod ", pmod: " mod "
+    mid: "|", forall: "∀", exists: "∃", dots: "…", cdots: "…", ldots: "…", hline: "", qquad: " ", quad: " ", mathbin: "", mathrel: "", displaystyle: "", left: "", right: "", bmod: " mod ", pmod: " mod ",
+    equiv: "≡", sim: "∼", chi: "χ", lfloor: "⌊", rfloor: "⌋"
   };
   function texToPlain(t) {
     let s = String(t);
@@ -937,6 +938,7 @@
     lines.push("問" + no + (q.category || q.type ? "（" + [q.category, q.type].filter(Boolean).join("・") + "）" : ""));
     lines.push(String(q.text || "").replace(/\$\$([\s\S]+?)\$\$/g, function (_, m) { return "\n" + texToPlain(m) + "\n"; })
       .replace(/\$([^$]+)\$/g, function (_, m) { return texToPlain(m); }).split("\n").map(function (l) { return l.trim(); }).join("\n").replace(/\n{3,}/g, "\n\n").trim());
+    if (q.imageText) lines.push("\n" + q.imageText); // 図の内容を文字で表したもの（コピー用）
     if (q.code) lines.push("\n" + q.code.replace(/【([A-Zア-ン])】/g, "【 $1 】"));
     if (q.choices) lines.push("\n" + q.choices.map(function (c, k) { return CH_LABELS[k] + ". " + texToPlain(c); }).join("\n"));
     return lines.join("\n");
