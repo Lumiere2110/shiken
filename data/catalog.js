@@ -62,6 +62,112 @@ window.EXAM_CATALOG = [
           { id: "r03a-pm", label: "令和3年度 秋期 午後（記述式）", file: "data/it/ap/r03a_pm.js" },
           { id: "r03h-pm", label: "令和3年度 春期 午後（記述式）", file: "data/it/ap/r03h_pm.js" }
         ]
+      },
+      {
+        id: "sc",
+        name: "情報処理安全確保支援士試験",
+        description: "サイバーセキュリティの専門知識・技能を問う国家試験（登録セキスペ）",
+        years: []
+      },
+      {
+        id: "nw",
+        name: "ネットワークスペシャリスト試験",
+        description: "ネットワークの設計・構築・運用の専門知識を問う国家試験",
+        years: []
+      },
+      {
+        id: "db",
+        name: "データベーススペシャリスト試験",
+        description: "データベースの設計・構築・運用の専門知識を問う国家試験",
+        years: []
+      },
+      {
+        id: "st",
+        name: "ITストラテジスト試験",
+        description: "ITを活用した経営戦略・事業企画の専門知識を問う国家試験",
+        years: []
+      }
+    ]
+  },
+  {
+    id: "ai",
+    group: "資格試験",
+    name: "AI・データサイエンス系",
+    description: "G検定・E資格・統計検定など、AI とデータ分析の試験",
+    exams: [
+      {
+        id: "g",
+        name: "G検定",
+        description: "日本ディープラーニング協会（JDLA）の検定。AI・ディープラーニングを事業に活用するための知識を問う",
+        years: []
+      },
+      {
+        id: "e",
+        name: "E資格",
+        description: "日本ディープラーニング協会（JDLA）の資格。ディープラーニングの理論と実装の力を問う",
+        years: []
+      },
+      {
+        id: "toukei3",
+        name: "統計検定3級",
+        description: "データの整理・確率・推定と検定の初歩など、統計の基礎を問う検定",
+        years: []
+      },
+      {
+        id: "toukei2",
+        name: "統計検定2級",
+        description: "大学基礎レベルの統計学（確率分布・推定・検定・回帰分析など）を問う検定",
+        years: []
+      },
+      {
+        id: "toukei-p1",
+        name: "統計検定準1級",
+        description: "2級の内容を発展させ、多変量解析・時系列解析などの統計手法を実際の問題に使う力を問う検定",
+        years: []
+      },
+      {
+        id: "ds",
+        name: "データサイエンティスト検定",
+        description: "データサイエンティスト協会の検定（リテラシーレベル）。データサイエンス・データエンジニアリング・ビジネスの基礎を問う",
+        years: []
+      }
+    ]
+  },
+  {
+    id: "science",
+    group: "資格試験",
+    name: "数学・科学系",
+    description: "数学検定・統計検定・物理検定・化学検定・気象予報士など、数学と理科の試験",
+    exams: [
+      {
+        id: "suken2",
+        name: "実用数学技能検定2級",
+        description: "日本数学検定協会の検定（数検2級）。高校2年程度（数学Ⅱ・B など）の計算技能と数理技能を問う",
+        years: []
+      },
+      {
+        id: "toukei",
+        name: "統計検定",
+        description: "統計に関する知識と活用力を問う検定（4級〜1級など）",
+        years: []
+      },
+      {
+        id: "butsuri",
+        name: "物理検定",
+        description: "高校物理を中心に、物理の知識と考え方を問う検定",
+        years: []
+      },
+      {
+        id: "kagaku",
+        name: "化学検定",
+        description: "高校化学を中心に、化学の知識と考え方を問う検定",
+        years: []
+      },
+      {
+        id: "kisho",
+        name: "気象予報士",
+        description: "天気の予報に必要な国家資格。学科試験（一般知識・専門知識）と実技試験からなる",
+        years: []
       }
     ]
   },

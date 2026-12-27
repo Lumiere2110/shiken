@@ -424,6 +424,27 @@
     while (lines.length && !lines[lines.length - 1]) lines.pop();
     return lines.join("\n");
   }
+  // 実行結果の大文字・小文字の違いは、プログラム中の "…" や '…' にそのまま書かれている英字なら書き方の違いとして許す
+  // （"C言語" → c言語 は正解）。大文字への変換や文字の計算の結果など、プログラムに無い英字は区別する
+  function sameButCase(q, input, key) {
+    if (input === key || input.length !== key.length || input.toLowerCase() !== key.toLowerCase()) return false;
+    const words = {};
+    (String(q.code || "").normalize("NFKC").match(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g) || []).forEach(function (lit) {
+      // \n・\t や %d などの記号は表示される英字ではない
+      (lit.replace(/\\./g, " ").replace(/%[-+0-9.]*(?:l|h)*[a-zA-Z]/g, " ").match(/[A-Za-z]+/g) || []).forEach(function (w) { words[w] = true; });
+    });
+    // 続けて表示された文字列（Hello と X → HelloX）は、つなぎ目で分けられれば同じ扱い
+    const known = function (w) {
+      if (!w || words[w]) return true;
+      for (let k = w.length - 1; k > 0; k--) if (words[w.slice(0, k)] && known(w.slice(k))) return true;
+      return false;
+    };
+    const re = /[A-Za-z]+/g; let m;
+    while ((m = re.exec(key))) {
+      if (input.substr(m.index, m[0].length) !== m[0] && !known(m[0])) return false;
+    }
+    return true;
+  }
   // match: "code" … 穴埋め。空白と末尾の ; は無視
   function normCode(s) { return String(s || "").normalize("NFKC").replace(/\s+/g, "").replace(/;+$/, ""); }
 
@@ -500,7 +521,7 @@
     if (q.match === "output" || q.match === "code") {
       const f = q.match === "output" ? normOutput : normCode, a = f(raw);
       if (!a) return false;
-      return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(function (k) { return f(k) === a; });
+      return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(function (k) { return f(k) === a || (q.match === "output" && sameButCase(q, a, f(k))); });
     }
     if (q.match === "ai") return false; // AI 採点（gradeAI）の結果を使う
     if (q.match === "set") {
@@ -994,6 +1015,7 @@
         '<div class="actions"><button class="btn' + (s.manual[i] === true ? " primary" : "") + '" data-self="1">○ 正しく動く</button><button class="btn' + (s.manual[i] === false ? " primary" : "") + '" data-self="0">× 動かない・違う</button></div></div>';
     } else if (checked) {
       fb = '<div class="feedback ' + (ok ? "ok" : "ng") + '"><b>' + (ok ? "○ 正解" : "× 不正解") + "</b><p>正解: " + answerBlock(displayAnswer(q), isLong(q)) + "</p>" +
+        (ok && q.match === "output" && sameButCase(q, normOutput(s.answers[i]), normOutput(q.answer)) ? '<p class="note">大文字・小文字が違いますが、正解にしました。実際の表示は上のとおりです。</p>' : "") +
         (q.explanation ? '<div class="expl math"><b>解説</b><p>' + nl2br(q.explanation) + "</p></div>" : "") + "</div>";
     }
     const plain = q.choices || isLong(q) || q.match === "code";
