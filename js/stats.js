@@ -199,16 +199,20 @@
   }
 
   // 使えるモデルの一覧（generateContent に対応し、名前に gemini を含むもの）
+  let modelCache = null; // { key, list }（問題を移動するたびに取り直さない）
   async function listModels() {
+    if (modelCache && modelCache.key === getKey()) return modelCache.list.slice();
     const res = await fetch(API + "models?pageSize=200", { headers: { "x-goog-api-key": getKey() } });
     if (!res.ok) throw apiError(res.status, await res.json().catch(function () { return null; }));
     const body = await res.json();
-    return (body.models || []).filter(function (m) {
+    const list = (body.models || []).filter(function (m) {
       return (m.supportedGenerationMethods || []).indexOf("generateContent") >= 0 && /gemini/.test(m.name) && !/(image|tts|audio|live|embedding)/.test(m.name);
     }).map(function (m) { return { id: m.name.replace(/^models\//, ""), label: m.displayName || m.name }; });
+    modelCache = { key: getKey(), list: list };
+    return list.slice();
   }
 
-  // 採点画面に置くカード。opts.title, opts.desc
+  // 採点画面に置くカード。opts.title, opts.desc, opts.onKey（キーを保存・削除したとき）
   const cardOpts = {};
   function cardHtml(id, opts) {
     cardOpts[id] = opts = opts || cardOpts[id] || {};
@@ -236,7 +240,10 @@
     const card = document.getElementById(id);
     if (!card) return;
     function q(n) { return card.querySelector('[data-gm="' + n + '"]'); }
-    function redraw() { card.outerHTML = cardHtml(id); bindCard(id, run); }
+    function redraw() {
+      if (cardOpts[id].onKey) { cardOpts[id].onKey(); return; }
+      card.outerHTML = cardHtml(id); bindCard(id, run);
+    }
     const save = q("save");
     if (save) {
       save.onclick = function () {

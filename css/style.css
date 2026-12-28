@@ -473,6 +473,13 @@ html.in-exam { font-size: calc(16px * var(--exam-zoom, 1)); }
 .cats.stats .lv-good .bar span { background: var(--ok); }
 .cats.stats .lv-few { opacity: .7; }
 .btn.small { padding: 2px 10px; font-size: .8rem; }
+/* プログラムの実行（Gemini） */
+.run-panel textarea { min-height: 0; }
+.run-pre { margin: 6px 0; }
+.run-tests { overflow-x: auto; margin: 8px 0; }
+.run-tests table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.run-tests th, .run-tests td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.run-tests pre { margin: 0; font-family: ui-monospace, Consolas, "BIZ UDGothic", monospace; tab-size: 4; }
 /* 問題文をコピー */
 .copyq { display: inline-flex; align-items: center; gap: 6px; }
 .qhead .copyq { margin-left: auto; }
