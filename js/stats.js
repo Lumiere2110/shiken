@@ -157,13 +157,18 @@
   const DEFAULT_MODEL = "gemini-flash-latest";
   const API = "https://generativelanguage.googleapis.com/v1beta/";
 
-  function getKey() { return lsGet(KEY_STORE); }
+  let memKey = ""; // ブラウザに保存できない設定のとき、ページを開いている間だけ使うキー
+  function getKey() { return lsGet(KEY_STORE) || memKey; }
+  function setKey(v) { lsSet(KEY_STORE, v); memKey = v && lsGet(KEY_STORE) !== v ? v : ""; }
+  // 貼り付けたキーから、空白・改行・見えない文字・引用符を取り除く（全角は半角に）
+  function cleanKey(s) { return String(s || "").normalize("NFKC").replace(/[\s\u200B-\u200F\u2060\uFEFF"'`]/g, ""); }
   function getModel() { return lsGet(MODEL_STORE) || DEFAULT_MODEL; }
 
   function apiError(status, body) {
     const msg = (body && body.error && body.error.message) || "";
     if (status === 429) return new Error("無料枠の利用上限に達しました。しばらく待ってから（1 日の上限なら翌日に）もう一度試すか、コピペ方式で採点してください。");
     if (status === 400 && /API key/i.test(msg)) return new Error("API キーが正しくありません。キーを設定し直してください。");
+    if (status === 401) return new Error("Google がこの API キーを受け付けませんでした（401" + (msg ? "：" + msg : "") + "）。キー全体をコピーできているか確かめ、それでもだめなら Google AI Studio の「API キーを作成」で、新しいプロジェクトを選んでキーを作り直してください。");
     if (status === 403) return new Error("この API キーでは使えません（" + msg + "）。Google AI Studio でキーを確認してください。");
     if (status === 404) return new Error("モデル「" + getModel() + "」が見つかりません。モデルを選び直してください。");
     if (status === 503) return new Error("Gemini が混み合っています。少し待ってからもう一度試してください。");
@@ -200,15 +205,20 @@
 
   // 使えるモデルの一覧（generateContent に対応し、名前に gemini を含むもの）
   let modelCache = null; // { key, list }（問題を移動するたびに取り直さない）
-  async function listModels() {
-    if (modelCache && modelCache.key === getKey()) return modelCache.list.slice();
-    const res = await fetch(API + "models?pageSize=200", { headers: { "x-goog-api-key": getKey() } });
-    if (!res.ok) throw apiError(res.status, await res.json().catch(function () { return null; }));
+  async function listModels(tryKey) {
+    const key = tryKey || getKey();
+    if (modelCache && modelCache.key === key) return modelCache.list.slice();
+    const res = await fetch(API + "models?pageSize=200", { headers: { "x-goog-api-key": key } });
+    if (!res.ok) {
+      const err = apiError(res.status, await res.json().catch(function () { return null; }));
+      err.badKey = [400, 401, 403].indexOf(res.status) >= 0;
+      throw err;
+    }
     const body = await res.json();
     const list = (body.models || []).filter(function (m) {
       return (m.supportedGenerationMethods || []).indexOf("generateContent") >= 0 && /gemini/.test(m.name) && !/(image|tts|audio|live|embedding)/.test(m.name);
     }).map(function (m) { return { id: m.name.replace(/^models\//, ""), label: m.displayName || m.name }; });
-    modelCache = { key: getKey(), list: list };
+    modelCache = { key: key, list: list };
     return list.slice();
   }
 
@@ -222,9 +232,9 @@
     if (!key) {
       return head + "<p>" + esc(opts.desc || "ボタン 1 つで AI が採点します。") + "使うには、Google の無料の API キーが必要です（最初の 1 回だけ）。</p>" +
         '<ol class="grade-steps"><li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio の API キーのページ</a>を開き、Google アカウントでログインする</li>' +
-        "<li>「API キーを作成」を押し、表示されたキー（AIza… で始まる文字列）をコピーする</li>" +
+        "<li>「API キーを作成」を押し、表示されたキー（AQ. または AIza で始まる長い文字列）をコピーボタンでコピーする</li>" +
         "<li>下の欄に貼り付けて「保存」を押す</li></ol>" +
-        '<div class="actions"><input type="password" class="key-input" data-gm="key" placeholder="AIza… で始まる API キー" autocomplete="off" spellcheck="false">' +
+        '<div class="actions"><input type="password" class="key-input" data-gm="key" placeholder="API キーを貼り付け（AQ.… または AIza…）" autocomplete="off" spellcheck="false">' +
         '<button class="btn primary" type="button" data-gm="save">保存</button></div><p class="error" data-gm="err"></p>' + privacy + "</div>";
     }
     const model = getModel();
@@ -246,11 +256,28 @@
     }
     const save = q("save");
     if (save) {
-      save.onclick = function () {
-        const v = q("key").value.trim();
-        if (!/^[A-Za-z0-9_\-]{20,}$/.test(v)) { q("err").textContent = "API キーの形が正しくありません。コピーし直して貼り付けてください。"; return; }
-        lsSet(KEY_STORE, v);
+      save.onclick = async function () {
+        const v = cleanKey(q("key").value), err = q("err");
+        // キーの形は変わることがあるので（AIza… → AQ.…）、明らかな間違いだけを断り、使えるかは Google に問い合わせて確かめる
+        if (!v) { err.textContent = "API キーを貼り付けてください。"; return; }
+        if (!/^[\x21-\x7E]{20,}$/.test(v)) { err.textContent = "API キーではない文字が入っているか、短すぎます。コピーし直して貼り付けてください。"; return; }
+        save.disabled = true; err.textContent = "";
+        save.textContent = "確認中…";
+        let note = "API キーを保存しました。";
+        try { await listModels(v); } catch (e) {
+          if (e && e.badKey) {
+            err.textContent = "保存していません。" + e.message;
+            save.disabled = false; save.textContent = "保存";
+            return;
+          }
+          note = "API キーを保存しました（今は Google に接続できず、使えるかは確かめていません）。";
+        }
+        setKey(v);
+        if (memKey) note = "ブラウザの設定で保存できないため、このページを開いている間だけ使えます。";
+        if (!card.isConnected) return; // 確認中に別の画面へ移った
         redraw();
+        const box = document.getElementById(id), msg = box && box.querySelector('[data-gm="msg"]');
+        if (msg) { msg.hidden = false; msg.className = "ai-status ok"; msg.textContent = note; }
       };
       q("key").onkeydown = function (ev) { if (ev.key === "Enter") save.click(); };
       return;
@@ -265,7 +292,7 @@
     }).catch(function () { /* 一覧が取れなくても既定のモデルで動く */ });
     q("forget").onclick = function () {
       if (!confirm("このブラウザに保存した Gemini の API キーを削除しますか？")) return;
-      lsSet(KEY_STORE, "");
+      setKey("");
       redraw();
     };
     q("run").onclick = async function () {
