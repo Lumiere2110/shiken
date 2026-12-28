@@ -1041,15 +1041,13 @@
     const inp = document.getElementById("ansInput");
     function changed() { s.answers[i] = inp.value; inp.dispatchEvent(new Event("input")); }
     inp.oninput = function () { s.answers[i] = inp.value; };
+    if (!q.choices) window.AutoPair.attach(inp, { code: q.match === "ai" || q.match === "code" }); // 括弧の自動補完
     if (!plain) { bindKeyboard(inp, changed); bindRewrite(s, i, inp); }
     inp.onkeydown = function (ev) {
       if (inp.tagName === "TEXTAREA") {
         if (ev.key === "Tab" && !ev.isComposing) { // Tab で字下げ（4 文字の空白）
           ev.preventDefault();
-          const a = inp.selectionStart, z = inp.selectionEnd, v = inp.value;
-          inp.value = v.slice(0, a) + "    " + v.slice(z);
-          inp.setSelectionRange(a + 4, a + 4);
-          s.answers[i] = inp.value;
+          window.AutoPair.replaceSel(inp, "    ");
         }
         return;
       }
