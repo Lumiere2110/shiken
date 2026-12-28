@@ -51,6 +51,9 @@ a { color: var(--primary); }
 .brand { font-weight: 700; font-size: 1.15rem; color: var(--text); text-decoration: none; }
 .brand span { font-weight: 400; font-size: .85rem; color: var(--muted); margin-left: 4px; }
 .topbar-right { display: flex; align-items: center; gap: 10px; }
+.topbar-left { display: flex; align-items: center; gap: 14px; }
+#quitBtn { display: none; }
+.in-exam #quitBtn { display: inline-block; } /* 受験中だけ表示 */
 .timer { font-variant-numeric: tabular-nums; font-weight: 700; padding: 4px 10px; border-radius: 6px; background: var(--primary-weak); }
 .timer.warn { background: var(--ng-weak); color: var(--ng); }
 

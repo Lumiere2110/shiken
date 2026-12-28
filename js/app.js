@@ -24,7 +24,7 @@
     return new Promise(function (resolve, reject) {
       const s = document.createElement("script");
       pendingRegister = function (data) { loaded[file] = data; };
-      s.src = file + "?v=20261228b";
+      s.src = file + "?v=20261228c";
       s.onload = function () {
         pendingRegister = null;
         if (!loaded[file]) { reject(new Error("registerExam が呼ばれませんでした: " + file)); return; }
@@ -1061,6 +1061,20 @@
     return { app: app, topbarRight: topbarRight, steps: steps, breadcrumb: breadcrumb };
   }
 
+  function leaveCbt() {
+    clearInterval(timerId); timerId = null; session = null; window.onbeforeunload = null;
+    closeModal(); Calc.close();
+  }
+  // 「試験をやめる」: 採点も記録もせずに、試験を始める前のページへ戻る
+  function quitExam() {
+    const mode = [window.AnswerMode, window.EssayMode].find(function (m) { return m && m.isActive(); });
+    if (!mode && !session) return;
+    if (!confirm("試験をやめますか？\n\n採点はされません。ここまでの解答は消えて、元に戻せません。")) return;
+    if (mode) mode.leave();
+    if (session) leaveCbt();
+    route();
+  }
+
   function route() {
     if (window.AnswerMode && window.AnswerMode.isActive()) {
       if (!confirm("中断しますか？（解答は破棄されます）")) { history.replaceState(null, "", window.AnswerMode.hash()); return; }
@@ -1076,8 +1090,7 @@
         history.replaceState(null, "", "#/" + [session.g.id, session.e.id].concat(session.data.src ? [] : [session.y.id]).join("/"));
         return;
       }
-      clearInterval(timerId); timerId = null; session = null; window.onbeforeunload = null;
-      closeModal(); Calc.close();
+      leaveCbt();
     }
     document.body.classList.remove("in-cbt");
     const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
@@ -1091,6 +1104,7 @@
   }
 
   document.getElementById("brand").onclick = function (ev) { ev.preventDefault(); location.hash = "#/"; };
+  document.getElementById("quitBtn").onclick = quitExam;
   window.addEventListener("hashchange", route);
   route();
 })();
