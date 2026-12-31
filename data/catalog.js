@@ -213,7 +213,7 @@ window.EXAM_CATALOG = [
     kind: "subject",
     exams: [
       { id: "calculus", name: "微分・積分", description: "関数の微分・積分の計算", file: "data/math/calculus.js" },
-      { id: "complex", name: "複素解析学", description: "複素関数・留数・複素積分" },
+      { id: "complex", name: "複素解析学", description: "複素数・n 乗根・極限・正則関数・初等関数・cos z = b 型の方程式・複素積分・コーシーの定理と積分表示（応用問題つき）", file: "data/math/complex.js" },
       { id: "linalg", name: "線形代数", description: "固有値・固有ベクトル・対角化・行列の n 乗・2次形式（重点）、行列・行列式・ベクトル空間", file: "data/math/linalg.js" },
       { id: "ode", name: "微分方程式", description: "常微分方程式の解法" },
       { id: "infomath", name: "情報数学", description: "集合と論理・写像・2項関係・順序集合と束・同値関係・商集合と剰余類・有限集合の要素の個数（応用問題つき）", file: "data/math/infomath.js" }
