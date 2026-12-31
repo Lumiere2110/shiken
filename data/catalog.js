@@ -228,7 +228,8 @@ window.EXAM_CATALOG = [
     exams: [
       { id: "mechanics", name: "力学", description: "運動学・運動方程式・エネルギー・運動量と衝突・円運動と単振動・万有引力・剛体（応用問題つき）", file: "data/physics/mechanics.js" },
       { id: "thermo", name: "熱力学", description: "状態方程式・熱力学第一・第二法則・エントロピー" },
-      { id: "em", name: "電磁気学", description: "静電場（クーロンの法則・電場・ガウスの法則・電位・静電容量）の練習問題", file: "data/physics/em.js" },
+      { id: "em", name: "電磁気学（静電場）", description: "静電場（クーロンの法則・電場・ガウスの法則・電位・静電容量）の練習問題", file: "data/physics/em.js" },
+      { id: "magnet", name: "電磁気学（静磁場）", description: "静磁場（電流と抵抗・直線電流の磁場・ローレンツ力・ビオ・サバールの法則・アンペールの法則）の練習問題", file: "data/physics/magnet.js" },
       { id: "elec", name: "電気・電子", description: "電気回路・交流・電子回路・半導体" }
     ]
   },

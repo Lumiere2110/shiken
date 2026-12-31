@@ -77,6 +77,8 @@
       // 物理の記号: ε0（ε₀・\varepsilon_0）は 1 文字の ε、λ・σ・ρ も 1 文字の変数として扱う
       .replace(/\\(?:var)?epsilon/g, "ε").replace(/\\lambda/g, "λ").replace(/\\sigma/g, "σ").replace(/\\rho/g, "ρ")
       .replace(/ε(?:_\{0\}|_0|0)/g, "ε")
+      // 真空の透磁率 μ0（μ₀・\mu_0）も 1 文字の μ として扱う
+      .replace(/\\mu(?![a-z])/g, "μ").replace(/μ(?:_\{0\}|_0|0)/g, "μ")
       .replace(/√/g, "sqrt")
       .replace(/\*\*/g, "^")
       .replace(/[。．]$/, "")
@@ -144,7 +146,7 @@
         if (m[2] && /^e[+-]?\d+$/.test(m[2]) === false) num = m[1];
         t.push({ k: "num", v: parseFloat(num) }); i += num.length; continue;
       }
-      if (/[ελσρ]/.test(c)) { t.push({ k: "var", v: c }); i++; continue; }
+      if (/[ελσρμ]/.test(c)) { t.push({ k: "var", v: c }); i++; continue; }
       if (/[a-zA-Z]/.test(c)) {
         const rest = s.slice(i);
         const f = FUNC_NAMES.find(function (n) { return rest.indexOf(n) === 0; });
@@ -273,7 +275,7 @@
       if (!tok) throw new Error("eof");
       if (tok.k === "num") return { s: String(tok.v) };
       if (tok.k === "const") return { s: tok.n === "pi" ? "\\pi" : tok.n };
-      if (tok.k === "var") return { s: { "ε": "\\varepsilon_0", "λ": "\\lambda", "σ": "\\sigma", "ρ": "\\rho" }[tok.v] || tok.v };
+      if (tok.k === "var") return { s: { "ε": "\\varepsilon_0", "λ": "\\lambda", "σ": "\\sigma", "ρ": "\\rho", "μ": "\\mu_0" }[tok.v] || tok.v };
       if (tok.k === "(") {
         // 入力途中の空の括弧（雛形の空欄）は □ で表示
         if (!peek() || peek().k === ")") { if (peek()) p++; return { s: "\\left(\\square\\right)", inner: "\\square" }; }
@@ -1192,7 +1194,7 @@
       }).join("") + "</div>";
     }
     return '<div class="mathkb" id="mathkb"><div class="mathkb-blocks">' + block(KB_NUM, "num") + block(KB_FN, "fn") +
-      (s.g.id === "physics" ? block(KB_PHYS, "phys") : "") + (s.data.extraKeys ? block(s.data.extraKeys, "phys") : "") + "</div>" +
+      (s.g.id === "physics" ? block(s.data.physKeys || KB_PHYS, "phys") : "") + (s.data.extraKeys ? block(s.data.extraKeys, "phys") : "") + "</div>" +
       '<div class="mathkb-ctl"><button type="button" class="mathkb-key" data-kbctl="left">←</button><button type="button" class="mathkb-key" data-kbctl="right">→</button>' +
       '<button type="button" class="mathkb-key" data-kbctl="back">⌫</button><button type="button" class="mathkb-key" data-kbctl="clear">クリア</button></div></div>';
   }
